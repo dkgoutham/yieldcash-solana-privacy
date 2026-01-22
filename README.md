@@ -20,6 +20,8 @@ When you stake 10,000 SOL to Marinade, you broadcast:
 
 ## Quantified Threat Model
 
+These aren't theoretical concerns. The threats are measured and growing.
+
 ### Threat 1: MEV Extraction
 
 ![MEV Extraction](assets/diagrams/quantified_threat_model.png)
@@ -32,18 +34,15 @@ When you stake 10,000 SOL to Marinade, you broadcast:
 
 ### Threat 2: Surveillance Infrastructure
 
-| Platform | Capability | Scale |
-|----------|------------|-------|
-| Arkham | AI wallet labeling | **800M+ labels** |
-| Nansen | Smart money tracking | VCs, whales, institutions |
-| Chainalysis | Law enforcement | **$12.6B seizures** |
+The blockchain surveillance industry has matured into a powerful ecosystem:
+
+- **Arkham** uses AI wallet labeling with over **800M+ labels** indexed
+- **Nansen** tracks "smart money" — VCs, whales, and institutions
+- **Chainalysis** powers law enforcement, contributing to **$12.6B in seizures**
 
 ### Threat 3: Targeted Attacks
 
-| Metric | 2022 | 2024 | Trend |
-|--------|------|------|-------|
-| Personal wallet hacks (% of theft) | 7% | **44%** | ↑ 6x |
-| Total crypto theft (2025) | - | **$3.4B** | ↑ |
+Personal wallet hacks have surged from **7% of total theft in 2022** to **44% in 2024** — a 6x increase. Total crypto theft reached **$3.4B in 2025**.
 
 > *"Attackers are deliberately targeting higher-value individual holdings."*
 > — Chainalysis 2025
@@ -64,27 +63,28 @@ Each component solves a specific part of the privacy problem.
 
 ![Three Components, Three Distinct Roles](assets/diagrams/three_distinct_roles.png)
 
-| Component | What It Hides | Without It |
-|------------|---------------|------------|
-| **Privacy Cash** | Identity → Position link | Deposits traceable to your wallet |
-| **Arcium** | Balance on-chain | "User A has 10,000 shares" visible |
-| **Noir** | Withdrawal amounts | Must reveal balance to prove eligibility |
+- **Privacy Cash** — Hides the identity-to-position link
+  - Without it: Deposits are traceable to your wallet
+
+- **Arcium** — Encrypts balances on-chain
+  - Without it: "User A has 10,000 shares" is visible to everyone
+
+- **Noir** — Proves withdrawal eligibility without revealing amounts
+  - Without it: You must reveal your balance to prove you can withdraw
 
 ---
 
 ## Why Both Arcium AND Noir?
 
-aren't they both "hiding balances"?
+Aren't they both "hiding balances"?
 
 **No.** They solve different problems:
 
 ![Why Both Arcium AND Noir?](assets/diagrams/both_arcium_and_noir.png)
 
-| Operation | Arcium's Role | Noir's Role |
-|-----------|---------------|-------------|
-| **Deposit** | Store encrypted balance | Prove update is correct |
-| **View balance** | User decrypts locally | N/A |
-| **Withdraw** | Update encrypted balance | Prove withdrawal ≤ entitlement |
+- **On Deposit**: Arcium stores the encrypted balance, Noir proves the update is correct
+- **On View**: User decrypts locally via Arcium (Noir not involved)
+- **On Withdraw**: Arcium updates the encrypted balance, Noir proves withdrawal ≤ entitlement
 
 ---
 
@@ -105,12 +105,12 @@ Without proper binding, a malicious user could:
 
 ### Why This Works
 
-| Aspect | Weak Approach | Hashed State Pattern |
-|--------|---------------|----------------------|
-| Who computes commitment? | User | **Arcium MPC** |
-| Source of truth | User-provided | **Arcium's encrypted state** |
-| Can user mismatch? | Yes (theoretically) | **No** — Arcium derives it |
-| ZK-MPC relationship | Separate systems | **Mathematically unified** |
+The Hashed State Pattern differs from weaker approaches in critical ways:
+
+- **Who computes the commitment?** In weak approaches, the user does. With Hashed State Pattern, **Arcium MPC** computes it.
+- **Source of truth?** Weak approaches rely on user-provided data. Hashed State Pattern uses **Arcium's encrypted state**.
+- **Can the user mismatch values?** Theoretically yes in weak approaches. **Impossible** with Hashed State Pattern — Arcium derives it.
+- **ZK-MPC relationship?** Weak approaches treat them as separate systems. Hashed State Pattern **mathematically unifies** them.
 
 **Result:** The Noir proof and Arcium state MUST be about the same underlying value. Enforced cryptographically, not by trust.
 
@@ -136,14 +136,15 @@ Without proper binding, a malicious user could:
 
 ### Privacy Guarantees by Layer
 
-| Property | Layer | Guarantee Level |
-|----------|-------|-----------------|
-| Entry unlinkability | 1 | Strong (Privacy Cash) |
-| Deposit correlation resistance | 1 | Best-effort (depends on N users) |
-| Amount correlation resistance | 1 | Best-effort (standard denominations) |
-| **Balance privacy** | 2 | **Cryptographic** |
-| **Withdrawal authorization** | 2 | **Cryptographic** |
-| **Double-spend prevention** | 2 | **Cryptographic** |
+**Layer 1 (Entry Privacy)** — Best-effort guarantees that scale with usage:
+- Entry unlinkability — Strong (via Privacy Cash)
+- Deposit correlation resistance — Depends on number of concurrent users
+- Amount correlation resistance — Enforced via standard denominations
+
+**Layer 2 (Position Privacy)** — Cryptographic guarantees regardless of anonymity set:
+- **Balance privacy** — Cryptographic
+- **Withdrawal authorization** — Cryptographic
+- **Double-spend prevention** — Cryptographic
 
 ### Key Insight
 
@@ -156,12 +157,15 @@ Even if entry correlation is imperfect, **position privacy remains strong**. An 
 
 ## What We Do NOT Claim (Limitations)
 
-| Limitation | Reality | Why It's Acceptable |
-|------------|---------|---------------------|
-| Perfect entry unlinkability | Correlation resistance scales with concurrent users | Position privacy (Layer 2) remains strong regardless |
-| Invisible Privacy Cash deposits | Your main wallet's PC deposit is visible | PC breaks the link to withdrawal, not the deposit |
-| Metadata privacy | RPC/IP can leak | Out of scope; use Tor/VPN if needed |
-| Correlation immunity with N=1 | If you're the only depositor in a batch, correlation is trivial | Privacy improves with adoption |
+We believe in honest communication about what YieldCash can and cannot do:
+
+- **Perfect entry unlinkability?** No. Correlation resistance scales with concurrent users. However, Layer 2 position privacy remains strong regardless.
+
+- **Invisible Privacy Cash deposits?** No. Your main wallet's PC deposit is visible. PC breaks the link to the withdrawal destination, not the deposit itself.
+
+- **Metadata privacy?** No. RPC providers and IP addresses can leak information. This is out of scope — use Tor or a VPN if needed.
+
+- **Correlation immunity with N=1?** No. If you're the only depositor in a batch, correlation is trivial. Privacy improves with adoption.
 
 ---
 
@@ -175,16 +179,18 @@ Even if entry correlation is imperfect, **position privacy remains strong**. An 
 
 ![Yield Strategy](assets/diagrams/yield_strategy.png)
 
-- **Shares model**: Users hold shares, not raw SOL amounts
-- **Global index**: `index = total_value / total_shares`
-- **Yield accrual**: Index increases as mSOL appreciates
-- **Withdrawal**: `payout = shares × index`
+How yield works in YieldCash:
+
+- **Shares model** — Users hold shares, not raw SOL amounts
+- **Global index** — Calculated as `total_value / total_shares`
+- **Yield accrual** — The index increases as mSOL appreciates
+- **Withdrawal calculation** — `payout = shares × index`
 
 ---
 
 ## Standard Denominations
 
-To prevent amount correlation:
+To prevent amount correlation, deposits must use standard denominations:
 
 | Denomination | Lamports |
 |--------------|----------|
@@ -193,17 +199,19 @@ To prevent amount correlation:
 | 1 SOL | 1,000,000,000 |
 | 5 SOL | 5,000,000,000 |
 
-**Enforcement**: On-chain program rejects non-standard amounts.
+**Enforcement**: The on-chain program rejects non-standard amounts.
 
 ---
 
 ## Bounty Alignment
 
-| Bounty | Integration | Why It's Integral |
-|--------|-------------|-------------------|
-| **Privacy Cash** | Entry layer | All deposits flow through PC to shared escrow |
-| **Arcium**  | Storage layer | First encrypted DeFi positions on Solana; Hashed State Pattern |
-| **Noir**  | Authorization layer | Full circuit suite; ZK-MPC mathematical bridge |
+YieldCash deeply integrates three sponsor technologies:
+
+- **Privacy Cash** (Entry Layer) — All deposits flow through PC to the shared escrow, breaking the identity-position link.
+
+- **Arcium** (Storage Layer) — Enables the first encrypted DeFi positions on Solana through the Hashed State Pattern.
+
+- **Noir** (Authorization Layer) — Powers the full ZK circuit suite and mathematical bridge between ZK proofs and MPC state.
 
 ---
 
@@ -211,31 +219,25 @@ To prevent amount correlation:
 
 ### Strengths
 
-| Strength | Description |
-|----------|-------------|
-| **Novel primitive** | First position privacy for yield-bearing DeFi on Solana |
-| **Cryptographic position privacy** | Balance invisible regardless of anonymity set |
-| **ZK-MPC bridge** | Hashed State Pattern provides mathematical binding |
-| **Real yield** | Marinade staking, not idle capital |
-| **Composable** | Pattern extends to lending, LP positions |
+- **Novel primitive** — First position privacy for yield-bearing DeFi on Solana
+- **Cryptographic position privacy** — Balance invisible regardless of anonymity set size
+- **ZK-MPC bridge** — Hashed State Pattern provides mathematical binding between systems
+- **Real yield** — Marinade staking generates actual returns, not idle capital
+- **Composable** — The pattern extends naturally to lending, LP positions, and beyond
 
 ### Limitations
 
-| Limitation | Mitigation |
-|------------|------------|
-| Entry privacy depends on anonymity set | Position privacy remains strong; privacy improves with adoption |
-| Batch window latency (15 min) | Acceptable for non-urgent deposits |
-| Relayer is coordination point | Permissionless batching; anyone can run relayer |
-| Browser proving is slow (~30-60s) | Acceptable UX; can optimize circuits |
+- **Entry privacy depends on anonymity set** — Position privacy remains strong, and privacy improves with adoption
+- **Batch window latency (~15 min)** — Acceptable for non-urgent deposits
+- **Relayer as coordination point** — Mitigated by permissionless batching; anyone can run a relayer
+- **Browser proving is slow (~30-60s)** — Acceptable UX with room for circuit optimization
 
 ### Trust Assumptions
 
-| Component | Assumption | If Violated |
-|-----------|------------|-------------|
-| Privacy Cash | PC relayers don't collude | Entry unlinkability weakened |
-| Arcium MPC | Dishonest minority (≥1 honest node) | Position privacy intact |
-| Marinade | Protocol is secure | Yield source risk |
-| Noir Verifier | Deployed bytecode matches source | Invalid proofs could pass |
+- **Privacy Cash** — Assumes PC relayers don't collude. If violated, entry unlinkability weakens.
+- **Arcium MPC** — Assumes dishonest minority (at least 1 honest node). If violated, position privacy remains intact.
+- **Marinade** — Assumes the protocol is secure. If violated, yield source is at risk.
+- **Noir Verifier** — Assumes deployed bytecode matches source. If violated, invalid proofs could pass.
 
 ---
 
@@ -259,4 +261,3 @@ The result: users can hold yield-bearing positions without exposing their balanc
 - [Arcium Documentation](https://docs.arcium.com/developers)
 - [Noir on Solana (Sunspot)](https://github.com/solana-foundation/noir-examples)
 - [Marinade Finance](https://docs.marinade.finance)
-
