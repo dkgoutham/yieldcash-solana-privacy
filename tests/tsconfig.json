@@ -2,7 +2,12 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "types": ["mocha", "chai", "node"],
-    "outDir": "./dist"
+    "outDir": "./dist",
+    "paths": {
+      "@yieldcash/client": ["../client/src/index"],
+      "@yieldcash/client/*": ["../client/src/*"]
+    },
+    "baseUrl": "."
   },
   "include": ["**/*.ts"],
   "exclude": ["node_modules", "dist"]
