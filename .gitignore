@@ -1,6 +1,3 @@
-# ===========================
-# Markdown files (except README.md)
-# ===========================
 *.md
 !README.md
 
@@ -30,7 +27,6 @@ yarn-error.log*
 pnpm-debug.log*
 .pnpm-store/
 package-lock.json
-yarn.lock
 pnpm-lock.yaml
 
 # ===========================
