@@ -6,6 +6,7 @@ pub mod state;
 use anchor_lang::prelude::*;
 
 pub use constants::*;
+pub use error::*;
 pub use instructions::*;
 pub use state::*;
 
@@ -16,6 +17,10 @@ pub mod yieldcash {
     use super::*;
 
     pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
-        initialize::handler(ctx)
+        handle_initialize(ctx)
+    }
+
+    pub fn receive_deposit(ctx: Context<ReceiveDeposit>, amount: u64) -> Result<()> {
+        handle_receive_deposit(ctx, amount)
     }
 }
