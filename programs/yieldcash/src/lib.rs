@@ -10,7 +10,7 @@ pub use error::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("G37Zq96aAZXoQeSJHCTe5etMJdxBgnm9Jjcipnxiqrko");
+declare_id!("8Xr5vvjshTFqVtkMzrWNV2ZCw4pKqxNdoir1B1KdrNWR");
 
 #[program]
 pub mod yieldcash {

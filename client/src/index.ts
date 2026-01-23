@@ -1,6 +1,6 @@
 import { PublicKey, Connection } from "@solana/web3.js";
 
-export const PROGRAM_ID = new PublicKey("G37Zq96aAZXoQeSJHCTe5etMJdxBgnm9Jjcipnxiqrko");
+export const PROGRAM_ID = new PublicKey("8Xr5vvjshTFqVtkMzrWNV2ZCw4pKqxNdoir1B1KdrNWR");
 
 export const DENOMINATIONS = [100_000_000, 500_000_000, 1_000_000_000, 5_000_000_000] as const;
 export type Denomination = (typeof DENOMINATIONS)[number];

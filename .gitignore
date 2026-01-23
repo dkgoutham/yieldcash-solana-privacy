@@ -123,3 +123,8 @@ jest.config.js.map
 .eslintcache
 .stylelintcache
 *.tsbuildinfo
+
+# ===========================
+# Privacy Cash SDK Cache
+# ===========================
+cache/
