@@ -1,0 +1,17 @@
+{
+  "network": "devnet",
+  "programs": {
+    "deposit_verifier": {
+      "program_id": "Ey6YFpDHa6g8LxpP4hpRY1UDh6zwmLaBe7LzAvwwLfVg",
+      "keypair": "circuits/deposit/target/deposit-keypair.json"
+    },
+    "withdrawal_verifier": {
+      "program_id": "DEsWKG3gRYjNtrWtPKR6mWtPfgmSx8i6zLdV98XNFrU8",
+      "keypair": "circuits/withdrawal/target/withdrawal-keypair.json"
+    },
+    "batch_aggregate_verifier": {
+      "program_id": "6ZLnWaQMtuR6pPqbjaDSFX6cNEDJTfSrRS2PY26agBDi",
+      "keypair": "circuits/batch_aggregate/target/batch_aggregate-keypair.json"
+    }
+  }
+}

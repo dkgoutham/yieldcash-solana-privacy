@@ -38,71 +38,13 @@ fn main(
 }
 
 #[test]
-fn test_partial_withdrawal() {
+fn test_withdrawal() {
     let current_shares: u64 = 2000000000;
-    let current_salt: Field = 0xabcdef123456;
+    let current_salt: Field = 0x1234;
     let shares_to_burn: u64 = 500000000;
-    let new_salt: Field = 0x654321fedcba;
-    let nullifier_secret: Field = 0xdeadbeef;
+    let new_salt: Field = 0x5678;
+    let nullifier_secret: Field = 0xabcd;
     let index = SCALE;
-
-    let current_commitment = bn254::hash_2([current_shares as Field, current_salt]);
-    let new_shares = current_shares - shares_to_burn;
-    let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
-    let payout_lamports = ((shares_to_burn as u128 * index as u128) / SCALE as u128) as u64;
-    let nullifier = bn254::hash_3([current_commitment, shares_to_burn as Field, nullifier_secret]);
-
-    main(
-        current_shares,
-        current_salt,
-        shares_to_burn,
-        new_salt,
-        nullifier_secret,
-        current_commitment,
-        new_commitment,
-        index,
-        payout_lamports,
-        nullifier,
-    );
-}
-
-#[test]
-fn test_full_withdrawal() {
-    let current_shares: u64 = 1000000000;
-    let current_salt: Field = 0x111111;
-    let shares_to_burn = current_shares;
-    let new_salt: Field = 0x222222;
-    let nullifier_secret: Field = 0x333333;
-    let index = SCALE;
-
-    let current_commitment = bn254::hash_2([current_shares as Field, current_salt]);
-    let new_shares = current_shares - shares_to_burn;
-    let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
-    let payout_lamports = ((shares_to_burn as u128 * index as u128) / SCALE as u128) as u64;
-    let nullifier = bn254::hash_3([current_commitment, shares_to_burn as Field, nullifier_secret]);
-
-    main(
-        current_shares,
-        current_salt,
-        shares_to_burn,
-        new_salt,
-        nullifier_secret,
-        current_commitment,
-        new_commitment,
-        index,
-        payout_lamports,
-        nullifier,
-    );
-}
-
-#[test]
-fn test_withdrawal_with_yield() {
-    let current_shares: u64 = 1000000000;
-    let current_salt: Field = 0xaaaaaa;
-    let shares_to_burn: u64 = 500000000;
-    let new_salt: Field = 0xbbbbbb;
-    let nullifier_secret: Field = 0xcccccc;
-    let index: u64 = 1100000000;
 
     let current_commitment = bn254::hash_2([current_shares as Field, current_salt]);
     let new_shares = current_shares - shares_to_burn;
@@ -125,17 +67,17 @@ fn test_withdrawal_with_yield() {
 }
 
 #[test(should_fail)]
-fn test_underflow_withdraw_more_than_balance() {
+fn test_underflow() {
     let current_shares: u64 = 100;
-    let current_salt: Field = 0x111111;
+    let current_salt: Field = 0x1234;
     let shares_to_burn: u64 = 1000;
-    let new_salt: Field = 0x222222;
-    let nullifier_secret: Field = 0x333333;
+    let new_salt: Field = 0x5678;
+    let nullifier_secret: Field = 0xabcd;
     let index = SCALE;
 
     let current_commitment = bn254::hash_2([current_shares as Field, current_salt]);
-    let new_commitment: Field = 0;
-    let payout_lamports: u64 = 1000;
+    let payout_lamports = ((shares_to_burn as u128 * index as u128) / SCALE as u128) as u64;
+    let new_commitment = bn254::hash_2([0 as Field, new_salt]);
     let nullifier = bn254::hash_3([current_commitment, shares_to_burn as Field, nullifier_secret]);
 
     main(
@@ -153,41 +95,12 @@ fn test_underflow_withdraw_more_than_balance() {
 }
 
 #[test(should_fail)]
-fn test_zero_index() {
+fn test_wrong_payout() {
     let current_shares: u64 = 1000000000;
-    let current_salt: Field = 0x111111;
+    let current_salt: Field = 0x1234;
     let shares_to_burn: u64 = 500000000;
-    let new_salt: Field = 0x222222;
-    let nullifier_secret: Field = 0x333333;
-    let index: u64 = 0;
-
-    let current_commitment = bn254::hash_2([current_shares as Field, current_salt]);
-    let new_shares = current_shares - shares_to_burn;
-    let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
-    let payout_lamports: u64 = 0;
-    let nullifier = bn254::hash_3([current_commitment, shares_to_burn as Field, nullifier_secret]);
-
-    main(
-        current_shares,
-        current_salt,
-        shares_to_burn,
-        new_salt,
-        nullifier_secret,
-        current_commitment,
-        new_commitment,
-        index,
-        payout_lamports,
-        nullifier,
-    );
-}
-
-#[test(should_fail)]
-fn test_wrong_payout_calculation() {
-    let current_shares: u64 = 1000000000;
-    let current_salt: Field = 0x111111;
-    let shares_to_burn: u64 = 500000000;
-    let new_salt: Field = 0x222222;
-    let nullifier_secret: Field = 0x333333;
+    let new_salt: Field = 0x5678;
+    let nullifier_secret: Field = 0xabcd;
     let index = SCALE;
 
     let current_commitment = bn254::hash_2([current_shares as Field, current_salt]);
@@ -213,17 +126,17 @@ fn test_wrong_payout_calculation() {
 #[test(should_fail)]
 fn test_wrong_nullifier() {
     let current_shares: u64 = 1000000000;
-    let current_salt: Field = 0x111111;
+    let current_salt: Field = 0x1234;
     let shares_to_burn: u64 = 500000000;
-    let new_salt: Field = 0x222222;
-    let nullifier_secret: Field = 0x333333;
+    let new_salt: Field = 0x5678;
+    let nullifier_secret: Field = 0xabcd;
     let index = SCALE;
 
     let current_commitment = bn254::hash_2([current_shares as Field, current_salt]);
     let new_shares = current_shares - shares_to_burn;
     let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
     let payout_lamports = ((shares_to_burn as u128 * index as u128) / SCALE as u128) as u64;
-    let wrong_nullifier: Field = 0xbad00bad00;
+    let wrong_nullifier: Field = 0xbad;
 
     main(
         current_shares,

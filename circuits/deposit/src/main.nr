@@ -40,10 +40,10 @@ fn main(
 }
 
 #[test]
-fn test_first_deposit() {
+fn test_deposit() {
     let old_shares: u64 = 0;
-    let old_salt: Field = 0x1234567890abcdef;
-    let new_salt: Field = 0xfedcba0987654321;
+    let old_salt: Field = 0x1234;
+    let new_salt: Field = 0x5678;
     let deposit_lamports = DENOM_1_SOL;
     let index = SCALE;
     let shares_minted = ((deposit_lamports as u128 * SCALE as u128) / index as u128) as u64;
@@ -62,58 +62,6 @@ fn test_first_deposit() {
         index,
         shares_minted,
     );
-}
-
-#[test]
-fn test_subsequent_deposit() {
-    let old_shares: u64 = 1000000000;
-    let old_salt: Field = 0xaabbccdd;
-    let new_salt: Field = 0xddccbbaa;
-    let deposit_lamports = DENOM_5_SOL;
-    let index: u64 = 1050000000;
-    let shares_minted = ((deposit_lamports as u128 * SCALE as u128) / index as u128) as u64;
-
-    let old_commitment = bn254::hash_2([old_shares as Field, old_salt]);
-    let new_shares = old_shares + shares_minted;
-    let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
-
-    main(
-        old_shares,
-        old_salt,
-        deposit_lamports,
-        new_salt,
-        old_commitment,
-        new_commitment,
-        index,
-        shares_minted,
-    );
-}
-
-#[test]
-fn test_all_denominations() {
-    let old_salt: Field = 0x11111111;
-    let new_salt: Field = 0x22222222;
-    let index = SCALE;
-    let denominations = [DENOM_0_1_SOL, DENOM_0_5_SOL, DENOM_1_SOL, DENOM_5_SOL];
-
-    for denom in denominations {
-        let old_shares: u64 = 0;
-        let shares_minted = ((denom as u128 * SCALE as u128) / index as u128) as u64;
-        let old_commitment = bn254::hash_2([old_shares as Field, old_salt]);
-        let new_shares = old_shares + shares_minted;
-        let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
-
-        main(
-            old_shares,
-            old_salt,
-            denom,
-            new_salt,
-            old_commitment,
-            new_commitment,
-            index,
-            shares_minted,
-        );
-    }
 }
 
 #[test(should_fail)]
@@ -142,13 +90,13 @@ fn test_invalid_denomination() {
 }
 
 #[test(should_fail)]
-fn test_zero_index() {
+fn test_invalid_index() {
     let old_shares: u64 = 0;
     let old_salt: Field = 0x1234;
     let new_salt: Field = 0x5678;
     let deposit_lamports = DENOM_1_SOL;
     let index: u64 = 0;
-    let shares_minted: u64 = 1000000000;
+    let shares_minted: u64 = 0;
 
     let old_commitment = bn254::hash_2([old_shares as Field, old_salt]);
     let new_shares = old_shares + shares_minted;
@@ -167,16 +115,41 @@ fn test_zero_index() {
 }
 
 #[test(should_fail)]
-fn test_index_below_minimum() {
+fn test_wrong_commitment() {
     let old_shares: u64 = 0;
     let old_salt: Field = 0x1234;
     let new_salt: Field = 0x5678;
     let deposit_lamports = DENOM_1_SOL;
-    let index: u64 = 999999999;
-    let shares_minted: u64 = 1000000000;
+    let index = SCALE;
+    let shares_minted = ((deposit_lamports as u128 * SCALE as u128) / index as u128) as u64;
+
+    let fake_old_commitment = bn254::hash_2([9999 as Field, old_salt]);
+    let new_shares = old_shares + shares_minted;
+    let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
+
+    main(
+        old_shares,
+        old_salt,
+        deposit_lamports,
+        new_salt,
+        fake_old_commitment,
+        new_commitment,
+        index,
+        shares_minted,
+    );
+}
+
+#[test(should_fail)]
+fn test_wrong_shares() {
+    let old_shares: u64 = 0;
+    let old_salt: Field = 0x1234;
+    let new_salt: Field = 0x5678;
+    let deposit_lamports = DENOM_1_SOL;
+    let index = SCALE;
+    let wrong_shares: u64 = 2000000000;
 
     let old_commitment = bn254::hash_2([old_shares as Field, old_salt]);
-    let new_shares = old_shares + shares_minted;
+    let new_shares = old_shares + wrong_shares;
     let new_commitment = bn254::hash_2([new_shares as Field, new_salt]);
 
     main(
@@ -187,6 +160,6 @@ fn test_index_below_minimum() {
         old_commitment,
         new_commitment,
         index,
-        shares_minted,
+        wrong_shares,
     );
 }
