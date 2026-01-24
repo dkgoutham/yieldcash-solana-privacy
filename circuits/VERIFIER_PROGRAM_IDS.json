@@ -2,15 +2,15 @@
   "network": "devnet",
   "programs": {
     "deposit_verifier": {
-      "program_id": "Ey6YFpDHa6g8LxpP4hpRY1UDh6zwmLaBe7LzAvwwLfVg",
+      "program_id": "8tpxuE6JPRnDvdgc9onRwuvcYZe6a6uqMdWLZ4uwnyrx",
       "keypair": "circuits/deposit/target/deposit-keypair.json"
     },
     "withdrawal_verifier": {
-      "program_id": "DEsWKG3gRYjNtrWtPKR6mWtPfgmSx8i6zLdV98XNFrU8",
+      "program_id": "J51zQArsyvaQBtozLn9czyAosijaRbPDgemkFAz7vqgf",
       "keypair": "circuits/withdrawal/target/withdrawal-keypair.json"
     },
     "batch_aggregate_verifier": {
-      "program_id": "6ZLnWaQMtuR6pPqbjaDSFX6cNEDJTfSrRS2PY26agBDi",
+      "program_id": "9xmNREzp9zQtxCVJcrAJNMY5wJjAWoN7yuzZedZRj3sJ",
       "keypair": "circuits/batch_aggregate/target/batch_aggregate-keypair.json"
     }
   }
