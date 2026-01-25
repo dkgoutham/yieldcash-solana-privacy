@@ -1,3 +1,5 @@
+use dep::poseidon2;
+
 /// Merkle tree depth for note commitments (2^16 = 65,536 leaves)
 global TREE_DEPTH: u32 = 16;
 
@@ -29,6 +31,35 @@ struct InputNote {
     path: [Field; 16],
     /// Path direction indices (0 = left, 1 = right)
     indices: [u1; 16],
+}
+
+fn compute_merkle_root(leaf: Field, path: [Field; 16], indices: [u1; 16]) -> Field {
+    let mut current = leaf;
+    for i in 0..16 {
+        if indices[i] == 1 {
+            current = poseidon2::bn254::hash_2([path[i], current]);
+        } else {
+            current = poseidon2::bn254::hash_2([current, path[i]]);
+        }
+    }
+    current
+}
+
+fn compute_commitment(note: Note) -> Field {
+    poseidon2::bn254::hash_8([
+        note.value as Field,
+        note.asset_type as Field,
+        note.owner,
+        note.randomness,
+        note.denomination as Field,
+        0,
+        0,
+        0,
+    ])
+}
+
+fn compute_nullifier(commitment: Field, master_secret: Field) -> Field {
+    poseidon2::bn254::hash_2([commitment, master_secret])
 }
 
 /// Join-Split circuit: 2-in, 2-out UTXO transaction
