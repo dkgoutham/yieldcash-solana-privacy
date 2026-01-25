@@ -1,263 +1,586 @@
-# YieldCash: Position Privacy for DeFi on Solana
+# YieldCash: DeFi-Composable Privacy Pools on Solana
 
-**Transfer privacy is solved. Position privacy is not. YieldCash fixes this.**
-
----
-
-## The Problem: DeFi Positions Are Public Billboards
-
-Privacy Cash and similar mixers solve **transfer privacy** — hiding the flow of funds between wallets. But the moment you stake, lend, or LP, your position is exposed again.
-
-![The Problem: Transfer Privacy vs Position Privacy](assets/diagrams/the_problem.png)
-
-When you stake 10,000 SOL to Marinade, you broadcast:
-- Your wallet address holds a large position
-- Exactly how much you have staked
-- When you deposit or withdraw
-- Your yield accumulation over time
+**Privacy pools are dead-end vaults. Your funds sit idle while the rest of DeFi earns yield. YieldCash fixes this.**
 
 ---
 
-## Quantified Threat Model
+## TL;DR
 
-These aren't theoretical concerns. The threats are measured and growing.
+YieldCash is the first **yield-bearing privacy pool** on Solana — adding **DeFi composability to the UTXO privacy model**. Same Zcash/Tornado-style privacy (Merkle trees, nullifiers, anonymity sets), but your hidden funds earn staking yield via Marinade.
 
-### Threat 1: MEV Extraction
-
-![MEV Extraction](assets/diagrams/quantified_threat_model.png)
-
-| Metric | Value | Source |
-|--------|-------|--------|
-| Sandwich extraction (Solana, 16 months) | **$370M - $500M** | Solana Accelerate 2025 |
-| Wide sandwich attacks | **93%** of all sandwiches | bloXroute Labs |
-| Single bot profit (30 days) | **$13.4M** | On-chain analysis |
-
-### Threat 2: Surveillance Infrastructure
-
-The blockchain surveillance industry has matured into a powerful ecosystem:
-
-- **Arkham** uses AI wallet labeling with over **800M+ labels** indexed
-- **Nansen** tracks "smart money" — VCs, whales, and institutions
-- **Chainalysis** powers law enforcement, contributing to **$12.6B in seizures**
-
-### Threat 3: Targeted Attacks
-
-Personal wallet hacks have surged from **7% of total theft in 2022** to **44% in 2024** — a 6x increase. Total crypto theft reached **$3.4B in 2025**.
-
-> *"Attackers are deliberately targeting higher-value individual holdings."*
-> — Chainalysis 2025
+**Core Innovation:** UTXO privacy + DeFi yield + MEV-protected batching + selective compliance.
 
 ---
 
-## The Solution: YieldCash
+## The Problem: Privacy OR Yield — Pick One
 
-YieldCash introduces **Position Privacy**: the ability to hold a yield-bearing DeFi position without exposing your balance, activity, or identity.
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                     THE PRIVACY-YIELD TRADEOFF                                   │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│   OPTION A: Privacy Pools (Tornado, Privacy Cash, ShadowWire)                   │
+│   ────────────────────────────────────────────────────────────                   │
+│   ✓ Breaks link between sender and recipient                                    │
+│   ✓ UTXO mixing provides anonymity set                                          │
+│   ✗ Your funds sit idle — 0% yield                                              │
+│   ✗ SOL staking yields 7-8% APY... you're missing out                           │
+│                                                                                  │
+│   OPTION B: Public DeFi (Stake to Marinade directly)                            │
+│   ────────────────────────────────────────────────────                           │
+│   ✓ Earn 7-8% staking yield                                                     │
+│   ✗ Your position is a public billboard                                         │
+│   ✗ MEV bots sandwich your large unstakes ($370M-$500M extracted on Solana)     │
+│   ✗ Surveillance platforms track your every move (350M+ wallets labeled)        │
+│                                                                                  │
+│   THE CHOICE: Privacy OR Yield — you can't have both                            │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
 
-![The Solution: YieldCash](assets/diagrams/Solution_YieldCash.png)
+                              ▼
 
----
-
-## Three Components, Three Distinct Roles
-
-Each component solves a specific part of the privacy problem.
-
-![Three Components, Three Distinct Roles](assets/diagrams/three_distinct_roles.png)
-
-- **Privacy Cash** — Hides the identity-to-position link
-  - Without it: Deposits are traceable to your wallet
-
-- **Arcium** — Encrypts balances on-chain
-  - Without it: "User A has 10,000 shares" is visible to everyone
-
-- **Noir** — Proves withdrawal eligibility without revealing amounts
-  - Without it: You must reveal your balance to prove you can withdraw
-
----
-
-## Why Both Arcium AND Noir?
-
-Aren't they both "hiding balances"?
-
-**No.** They solve different problems:
-
-![Why Both Arcium AND Noir?](assets/diagrams/both_arcium_and_noir.png)
-
-- **On Deposit**: Arcium stores the encrypted balance, Noir proves the update is correct
-- **On View**: User decrypts locally via Arcium (Noir not involved)
-- **On Withdraw**: Arcium updates the encrypted balance, Noir proves withdrawal ≤ entitlement
-
----
-
-## The Hashed State Pattern: ZK-MPC Mathematical Bridge
-
-The critical trick: **Arcium computes the commitment, not the user.**
-
-### The Binding Problem
-
-Without proper binding, a malicious user could:
-1. Submit valid ZK proof for commitment C1 (claiming 100 shares)
-2. Submit Arcium ciphertext encrypting 1000 shares
-3. State becomes inconsistent
-
-### The Solution
-
-![Hashed State Pattern](assets/diagrams/the_solution.png)
-
-### Why This Works
-
-The Hashed State Pattern differs from weaker approaches in critical ways:
-
-- **Who computes the commitment?** In weak approaches, the user does. With Hashed State Pattern, **Arcium MPC** computes it.
-- **Source of truth?** Weak approaches rely on user-provided data. Hashed State Pattern uses **Arcium's encrypted state**.
-- **Can the user mismatch values?** Theoretically yes in weak approaches. **Impossible** with Hashed State Pattern — Arcium derives it.
-- **ZK-MPC relationship?** Weak approaches treat them as separate systems. Hashed State Pattern **mathematically unifies** them.
-
-**Result:** The Noir proof and Arcium state MUST be about the same underlying value. Enforced cryptographically, not by trust.
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         YIELDCASH SOLUTION                                       │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│   ✓ UTXO Privacy (same as Zcash/Tornado)                                        │
+│   ✓ Yield-bearing (pool stakes to Marinade)                                     │
+│   ✓ MEV protection (Arcium batches encrypted intents)                           │
+│   ✓ Compliance-ready (prove facts without revealing balances)                   │
+│                                                                                  │
+│   Privacy AND Yield — no tradeoff required                                      │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
-## End-to-End User Flow
+## How It Works: Three-Layer Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         YIELDCASH ARCHITECTURE                                   │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  LAYER 1: UTXO PRIVACY (Native Shielded Pool)                                   │
+│  ─────────────────────────────────────────────                                   │
+│  • Same privacy model as Zcash/Tornado Cash                                     │
+│  • Merkle tree of note commitments                                              │
+│  • Nullifiers prevent double-spend                                              │
+│  • Transfers break linkability chain                                            │
+│  • Join-Split circuit handles all operations                                    │
+│                                                                                  │
+│  LAYER 2: MEV PROTECTION (Arcium MPC)                                           │
+│  ─────────────────────────────────────                                           │
+│  • Private intent batching (intents hidden until settlement)                    │
+│  • Internal matching (deposits offset withdrawals)                              │
+│  • MEV bots can't front-run individual large withdrawals                        │
+│                                                                                  │
+│  LAYER 3: SELECTIVE COMPLIANCE (Noir ZK Proofs)                                 │
+│  ─────────────────────────────────────────────                                   │
+│  • Prove "balance ≥ X" without revealing balance                                │
+│  • Prove "held ≥ N days" without revealing deposit date                         │
+│  • Prove "yield earned" for tax reporting                                       │
+│  • YOU control who learns what, when                                            │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## The UTXO Privacy Model
+
+YieldCash uses the same privacy model that powers Zcash and Tornado Cash:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                      UTXO PRIVACY: HOW IT WORKS                                  │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  1. DEPOSIT: Create a "note" (like a private check)                             │
+│     ────────────────────────────────────────────────                             │
+│     Alice deposits 10 SOL → Note A created (commitment added to Merkle tree)    │
+│     Bob deposits 10 SOL   → Note B created                                      │
+│     Carol deposits 10 SOL → Note C created                                      │
+│                                                                                  │
+│     Observers see: "Someone deposited 10 SOL" (3 times)                         │
+│     Observers DON'T know: Which commitment belongs to whom                      │
+│                                                                                  │
+│  2. TRANSFER: Spend old note, create new note                                   │
+│     ────────────────────────────────────────────                                 │
+│     Alice transfers to Dave → Note A nullified, Note D created                  │
+│                                                                                  │
+│     Observers see: "A nullifier was revealed, a new commitment was added"       │
+│     Observers DON'T know: Which note was spent (Merkle proof hides this)        │
+│                                                                                  │
+│  3. WITHDRAW: Prove ownership, get SOL                                          │
+│     ────────────────────────────────────────                                     │
+│     Dave withdraws → Reveals nullifier, proves ownership, receives SOL          │
+│                                                                                  │
+│     Observers see: "10 SOL withdrawn to address X"                              │
+│     Observers DON'T know: Which deposit funded this (linkability broken)        │
+│                                                                                  │
+│  THE PRIVACY: After transfers, observers CANNOT trace which original            │
+│  deposit a note came from. The anonymity set is everyone who deposited.         │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## The Yield Model: Shares and Index
+
+Unlike Tornado Cash where funds sit idle, YieldCash earns yield:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         HOW YIELD WORKS                                          │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  DEPOSIT: SOL → Shares (at current index)                                       │
+│  ─────────────────────────────────────────                                       │
+│  Day 1:  Alice deposits 10 SOL, index = 1.0 → receives 10 shares                │
+│  Day 1:  Bob deposits 10 SOL, index = 1.0   → receives 10 shares                │
+│                                                                                  │
+│  YIELD ACCRUES: Index increases (pool stakes to Marinade)                       │
+│  ───────────────────────────────────────────────────────                         │
+│  Day 30: Pool earns 2 SOL yield                                                 │
+│          index = 22 SOL / 20 shares = 1.1                                       │
+│                                                                                  │
+│  LATE DEPOSIT: Fewer shares (fair to early depositors)                          │
+│  ──────────────────────────────────────────────────────                          │
+│  Day 31: Carol deposits 10 SOL, index = 1.1 → receives 9.09 shares              │
+│                                                                                  │
+│  WITHDRAW: Shares × Index = SOL (includes yield)                                │
+│  ────────────────────────────────────────────────                                │
+│  Day 60: Alice withdraws 10 shares × 1.2 index = 12 SOL (2 SOL profit!)         │
+│                                                                                  │
+│  KEY INSIGHT: Notes store SHARES, not SOL amounts.                              │
+│  The index grows as yield accrues. Notes never need updating.                   │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Join-Split Circuit: One Circuit for Everything
+
+The system uses a unified **Join-Split circuit** with 2 inputs and 2 outputs:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                     JOIN-SPLIT: 2-IN, 2-OUT UTXO PATTERN                         │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  OPERATION      │ INPUT 0   │ INPUT 1   │ OUTPUT 0    │ OUTPUT 1   │ PUBLIC     │
+│  ───────────────┼───────────┼───────────┼─────────────┼────────────┼────────────│
+│  Deposit        │ Dummy     │ Dummy     │ New Note    │ Dummy      │ +10 SOL    │
+│  Withdraw       │ Note      │ Dummy     │ Change Note │ Dummy      │ -10 SOL    │
+│  Transfer       │ Note      │ Dummy     │ New Note    │ Dummy      │ 0          │
+│  Merge          │ Note A    │ Note B    │ Combined    │ Dummy      │ 0          │
+│  Split          │ Note      │ Dummy     │ Note A      │ Note B     │ 0          │
+│                                                                                  │
+│  WHY THIS PATTERN:                                                              │
+│  • Single circuit handles ALL operations (simpler deployment)                   │
+│  • Atomic merging and splitting of notes                                        │
+│  • Standard pattern proven in Zcash/Tornado                                     │
+│  • Dummy notes are zeros (commitment = hash(0,0,0,0,0))                         │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## MEV Protection: Arcium Intent Batching
+
+Large withdrawals are MEV targets. Arcium hides individual intents:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                    ARCIUM PRIVATE INTENT BATCHING                                │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  WITHOUT ARCIUM (Public Mempool)                                                │
+│  ───────────────────────────────                                                 │
+│  Alice: "Withdraw 1000 SOL"  ──→  MEV bot sees large withdrawal                 │
+│  MEV bot: Front-runs with massive Marinade unstake                              │
+│  Alice: Gets sandwiched, loses $50-500 to slippage                              │
+│                                                                                  │
+│  WITH ARCIUM (Private Batching)                                                 │
+│  ──────────────────────────────                                                  │
+│                                                                                  │
+│  ┌──────────────┐                                                               │
+│  │   USERS      │  Alice: Enc(withdraw 1000 SOL)                                │
+│  │   SUBMIT     │  Bob:   Enc(deposit 800 SOL)                                  │
+│  │   ENCRYPTED  │  Carol: Enc(withdraw 200 SOL)                                 │
+│  │   INTENTS    │  Dave:  Enc(deposit 500 SOL)                                  │
+│  └──────┬───────┘                                                               │
+│         │                                                                        │
+│         ▼                                                                        │
+│  ┌──────────────────────────────────────────────────────────────────────┐       │
+│  │                    ARCIUM MXE (Trusted Execution)                     │       │
+│  │  • All intents encrypted — nobody sees individual amounts            │       │
+│  │  • Compute internal matching: deposits fund withdrawals              │       │
+│  │  • Net calculation: (800+500) - (1000+200) = +100 SOL net deposit    │       │
+│  └──────┬───────────────────────────────────────────────────────────────┘       │
+│         │                                                                        │
+│         ▼                                                                        │
+│  ┌──────────────┐                                                               │
+│  │  SETTLEMENT  │  Single on-chain action: "Stake 100 SOL to Marinade"          │
+│  │  (PUBLIC)    │  Individual intents hidden — MEV bots see nothing             │
+│  └──────────────┘                                                               │
+│                                                                                  │
+│  BENEFITS:                                                                       │
+│  • MEV bots can't target Alice's 1000 SOL withdrawal                            │
+│  • Gas optimization: 1 Marinade tx instead of 4                                 │
+│  • Internal matching: Bob's deposit directly funds Alice's withdrawal           │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Transaction Modes: Direct vs Batched
+
+Users can choose between two transaction modes:
+
+| Mode | Speed | MEV Protection | Use Case |
+|------|-------|----------------|----------|
+| **Direct** | Immediate (~400ms) | None | Small amounts, time-sensitive |
+| **Batched** | 30-60 seconds | Full (Arcium) | Large withdrawals, MEV-sensitive |
+
+**Batching is opt-in.** Users check a toggle in the UI to enable MEV protection. Batched intents are queued and settled together — internal matching means deposits can directly fund withdrawals without touching Marinade.
+
+---
+
+## Fixed Denominations
+
+Both deposits AND withdrawals use fixed amounts to preserve anonymity:
+
+| Amount | Use Case |
+|--------|----------|
+| **0.05 SOL** | Micro transactions, testing |
+| **0.1 SOL** | Small deposits |
+| **0.5 SOL** | Medium deposits |
+| **1 SOL** | Standard deposits |
+| **5 SOL** | Large deposits |
+
+**Why fixed denominations?** Without them, withdrawal amounts leak information. A withdrawal of "1.073 SOL" correlates with a deposit of "1 SOL" that earned 7.3% yield. With fixed denominations, all 1 SOL withdrawals look identical.
+
+**Yield stays in the pool** as fractional shares. Users withdraw in whole denominations; remaining balance stays as a "change note."
+
+---
+
+## User Flows
 
 ### Deposit Flow
 
-![Deposit Flow](assets/diagrams/deposit_flow.png)
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                              DEPOSIT FLOW                                        │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  USER                          NOIR CIRCUIT                   SOLANA PROGRAM    │
+│  ────                          ────────────                   ──────────────    │
+│                                                                                  │
+│  1. Choose amount                                                               │
+│     (0.05, 0.1, 0.5, 1, or 5 SOL)                                               │
+│         │                                                                        │
+│         ▼                                                                        │
+│  2. Generate randomness                                                         │
+│     Create note locally:                                                        │
+│     { shares, owner, randomness }                                               │
+│         │                                                                        │
+│         ▼                                                                        │
+│  3. Compute commitment ─────────► commitment = hash(shares, owner, randomness)  │
+│         │                                                                        │
+│         ▼                                                                        │
+│  4. Generate proof ─────────────► Join-Split circuit proves:                    │
+│         │                         • Commitment is well-formed                   │
+│         │                         • Shares = deposit × SCALE / index            │
+│         │                         • Value conservation holds                    │
+│         │                                                                        │
+│         ▼                                                                        │
+│  5. Submit tx ─────────────────────────────────────────────► Verify proof       │
+│     (proof + SOL)                                             Accept SOL        │
+│     OR opt-in to Arcium batching for MEV protection          Add commitment    │
+│                                                               to Merkle tree    │
+│                                                                                  │
+│  RESULT: Note stored locally. Commitment on-chain. SOL in pool earning yield.   │
+│          With batching: intent queued until batch settles.                      │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ### Withdrawal Flow
 
-![Withdrawal Flow](assets/diagrams/withdrawal_flow.png)
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                             WITHDRAWAL FLOW                                      │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  USER                          NOIR CIRCUIT                   SOLANA PROGRAM    │
+│  ────                          ────────────                   ──────────────    │
+│                                                                                  │
+│  1. Select note to spend                                                        │
+│     (from local storage)                                                        │
+│         │                                                                        │
+│         ▼                                                                        │
+│  2. Compute nullifier                                                           │
+│     nullifier = hash(commitment, master_secret)                                 │
+│         │                                                                        │
+│         ▼                                                                        │
+│  3. Get Merkle proof ───────────► Prove note exists in tree                     │
+│         │                         (without revealing which one)                 │
+│         │                                                                        │
+│         ▼                                                                        │
+│  4. Generate proof ─────────────► Join-Split circuit proves:                    │
+│         │                         • Note exists (Merkle proof)                  │
+│         │                         • User owns it (knows secret)                 │
+│         │                         • Nullifier is correct                        │
+│         │                         • Payout = shares × index                     │
+│         │                                                                        │
+│         ▼                                                                        │
+│  5. Submit tx ─────────────────────────────────────────────► Check nullifier    │
+│     (proof + nullifier)                                       not spent         │
+│     OR opt-in to Arcium batching for MEV protection          Verify proof      │
+│                                                               Record nullifier  │
+│                                                               Transfer SOL      │
+│                                                                                  │
+│  RESULT: SOL (in fixed denomination) sent to recipient. Note spent forever.     │
+│          Remaining balance stays as "change note" in pool.                      │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
-## Privacy Model
+## Selective Compliance
 
-### Two-Layer Architecture
+Privacy shouldn't mean hiding from everyone — it means **you choose** who learns what:
 
-![Two-Layer Architecture](assets/diagrams/two-layer_architecture.png)
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         PRIVACY AS CONTROL                                       │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  DEFAULT: Full Privacy                                                          │
+│  ─────────────────────                                                           │
+│  • Random observers    → See encrypted commitments only                         │
+│  • MEV bots            → Can't predict your moves                               │
+│  • Surveillance        → No balance to label                                    │
+│  • Attackers           → No target to identify                                  │
+│                                                                                  │
+│  OPTIONAL: Selective Disclosure (YOU choose)                                    │
+│  ───────────────────────────────────────────                                     │
+│  • Tax authority  → "I earned ≥ X yield"     (not your balance)                 │
+│  • DeFi protocol  → "Collateral ≥ Y SOL"     (not exact amount)                 │
+│  • Auditor        → "Held position ≥ 90 days"                                   │
+│  • Counterparty   → "Position exists"        (not amount)                       │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
 
-### Privacy Guarantees by Layer
+### Available Compliance Proofs
 
-**Layer 1 (Entry Privacy)** — Best-effort guarantees that scale with usage:
-- Entry unlinkability — Strong (via Privacy Cash)
-- Deposit correlation resistance — Depends on number of concurrent users
-- Amount correlation resistance — Enforced via standard denominations
-
-**Layer 2 (Position Privacy)** — Cryptographic guarantees regardless of anonymity set:
-- **Balance privacy** — Cryptographic
-- **Withdrawal authorization** — Cryptographic
-- **Double-spend prevention** — Cryptographic
-
-### Key Insight
-
-Even if entry correlation is imperfect, **position privacy remains strong**. An attacker who suspects you deposited still cannot:
-- Read your balance
-- Track your yield accrual
-- Predict your withdrawal timing or amount
+| Proof Type | What You Prove | What Stays Hidden | Use Case |
+|------------|----------------|-------------------|----------|
+| **Balance Threshold** | "My balance ≥ X SOL" | Actual balance | Collateral verification |
+| **Holding Period** | "I've held ≥ N days" | Exact deposit date | Tax treatment |
+| **Yield Earned** | "I earned ≥ Y yield" | Principal, total balance | Tax reporting |
+| **Position Existence** | "I have a position" | Everything else | Proof of participation |
 
 ---
 
-## What We Do NOT Claim (Limitations)
+## What's Public vs Private
 
-We believe in honest communication about what YieldCash can and cannot do:
+**Being honest about our privacy guarantees:**
 
-- **Perfect entry unlinkability?** No. Correlation resistance scales with concurrent users. However, Layer 2 position privacy remains strong regardless.
+| Data | Visibility | Why |
+|------|------------|-----|
+| **TVL** | Public | Vault balances visible on-chain |
+| **Index** | Public | Derivable: `index = TVL / total_shares` |
+| **Individual deposit/withdrawal amounts** | Public | Transaction data on-chain |
+| **Total shares** | Public | Tracked by pool program |
+| **Which note you're spending** | Private | Merkle proof hides this |
+| **Who owns which note** | Private | Commitments are hashed |
+| **Link between deposit → withdrawal** | Private (after transfers) | UTXO mixing breaks chain |
+| **Intent timing** | Private (with Arcium) | Batched settlement hides individuals |
 
-- **Invisible Privacy Cash deposits?** No. Your main wallet's PC deposit is visible. PC breaks the link to the withdrawal destination, not the deposit itself.
-
-- **Metadata privacy?** No. RPC providers and IP addresses can leak information. This is out of scope — use Tor or a VPN if needed.
-
-- **Correlation immunity with N=1?** No. If you're the only depositor in a batch, correlation is trivial. Privacy improves with adoption.
+**The privacy comes from the UTXO model, not from hidden state.**
 
 ---
 
 ## Architecture Overview
 
-![Architecture Overview](assets/diagrams/architecture_overview.png)
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         YIELDCASH SHIELDED POOL                                  │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │                           USER LAYER                                     │    │
+│  ├─────────────────────────────────────────────────────────────────────────┤    │
+│  │  User Wallet                                                            │    │
+│  │      │                                                                   │    │
+│  │      ▼                                                                   │    │
+│  │  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐              │    │
+│  │  │   Deposit    │    │   Withdraw   │    │  Compliance  │              │    │
+│  │  │  (SOL → Note)│    │ (Note → SOL) │    │   Proofs     │              │    │
+│  │  └──────────────┘    └──────────────┘    └──────────────┘              │    │
+│  │         │                   │                   │                        │    │
+│  │         ▼                   ▼                   ▼                        │    │
+│  │  ┌─────────────────────────────────────────────────────────────────┐   │    │
+│  │  │                 CLIENT-SIDE PROOF GENERATION                     │   │    │
+│  │  │                    (Noir WASM in Browser)                        │   │    │
+│  │  └─────────────────────────────────────────────────────────────────┘   │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│                                      │                                           │
+│                                      ▼                                           │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │                         SOLANA PROGRAM LAYER                             │    │
+│  ├─────────────────────────────────────────────────────────────────────────┤    │
+│  │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐      │    │
+│  │  │  Shielded Pool   │  │  Noir Verifiers  │  │  Arcium Bridge   │      │    │
+│  │  │    Program       │  │  (On-Chain)      │  │  (MEV Protection)│      │    │
+│  │  ├──────────────────┤  ├──────────────────┤  ├──────────────────┤      │    │
+│  │  │ • Merkle Tree    │  │ • Join-Split     │  │ • Intent Batch   │      │    │
+│  │  │ • Nullifier Set  │  │ • Compliance     │  │ • Internal Match │      │    │
+│  │  │ • SOL Vault      │  │                  │  │ • Net Settlement │      │    │
+│  │  │ • mSOL Vault     │  │                  │  │                  │      │    │
+│  │  └──────────────────┘  └──────────────────┘  └──────────────────┘      │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│                                      │                                           │
+│                                      ▼                                           │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │                           YIELD LAYER                                    │    │
+│  ├─────────────────────────────────────────────────────────────────────────┤    │
+│  │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐      │    │
+│  │  │   SOL Buffer     │  │   Marinade       │  │   mSOL Vault     │      │    │
+│  │  │   (10-20%)       │◄─┤   Staking        │──►  (80-90%)        │      │    │
+│  │  └──────────────────┘  └──────────────────┘  └──────────────────┘      │    │
+│  │                                                                          │    │
+│  │  Buffer rebalancing via crank                                           │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
-## Yield Strategy
+## Technical Components
 
-![Yield Strategy](assets/diagrams/yield_strategy.png)
+### Noir Circuit Suite
 
-How yield works in YieldCash:
+| Circuit | Purpose | Key Features |
+|---------|---------|--------------|
+| `join_split` | All UTXO operations | 2-in, 2-out pattern, Merkle proofs, nullifiers, value conservation |
+| `compliance_balance` | Balance threshold proofs | Selective disclosure |
+| `compliance_holding` | Holding period proofs | Time-based attestations |
 
-- **Shares model** — Users hold shares, not raw SOL amounts
-- **Global index** — Calculated as `total_value / total_shares`
-- **Yield accrual** — The index increases as mSOL appreciates
-- **Withdrawal calculation** — `payout = shares × index`
+### Key Technologies
+
+| Technology | Role | What It Does |
+|------------|------|--------------|
+| **Noir** | Authorization Layer | Proves note ownership, prevents double-spend, ensures value conservation |
+| **Arcium** | MEV Protection Layer | Batches intents privately, performs internal matching, hides timing |
+| **Solana** | Execution Layer | Verifies proofs, updates Merkle tree, moves funds |
+| **Marinade** | Yield Layer | Stakes pool SOL, provides mSOL appreciation |
 
 ---
 
-## Standard Denominations
+## Limitations (Being Honest)
 
-To prevent amount correlation, deposits must use standard denominations:
+| Limitation | Reality |
+|------------|---------|
+| **Perfect unlinkability?** | No. Improves with more users. Privacy depends on anonymity set size. |
+| **Metadata privacy?** | No. RPC/IP can leak info. Use Tor if needed. |
+| **Instant withdrawals?** | Depends on SOL buffer. Large withdrawals may need Marinade unstaking delay. |
+| **Browser proving speed?** | ~30-60 seconds. Acceptable but not instant. |
 
-| Denomination | Lamports |
-|--------------|----------|
-| 0.1 SOL | 100,000,000 |
-| 0.5 SOL | 500,000,000 |
-| 1 SOL | 1,000,000,000 |
-| 5 SOL | 5,000,000,000 |
+### Trust Assumptions
 
-**Enforcement**: The on-chain program rejects non-standard amounts.
+- **Arcium MPC**: At least 1 honest node (dishonest minority assumption)
+- **Marinade**: Smart contract security
+- **Noir Verifier**: Deployed bytecode matches source
 
 ---
 
 ## Bounty Alignment
 
-YieldCash deeply integrates three sponsor technologies:
+### Noir/Aztec — Primary Target
 
-- **Privacy Cash** (Entry Layer) — All deposits flow through PC to the shared escrow, breaking the identity-position link.
+**Claim:** Comprehensive Noir circuit suite demonstrating real-world privacy application
 
-- **Arcium** (Storage Layer) — Enables the first encrypted DeFi positions on Solana through the Hashed State Pattern.
+- Join-Split circuit implementing Zcash-style UTXO pattern
+- Merkle proofs, nullifiers, value conservation
+- Selective compliance disclosure circuits
+- Production patterns (not toy examples)
 
-- **Noir** (Authorization Layer) — Powers the full ZK circuit suite and mathematical bridge between ZK proofs and MPC state.
+### Arcium — Primary Target
 
----
+**Claim:** Novel use of Arcium for MEV protection through private intent batching
 
-## Pros and Cons
+- Users submit encrypted deposit/withdrawal intents
+- Arcium performs internal matching (deposits offset withdrawals)
+- Only net settlement revealed to chain
+- MEV bots can't target individual large withdrawals
 
-### Strengths
+### Private Payments Track
 
-- **Novel primitive** — First position privacy for yield-bearing DeFi on Solana
-- **Cryptographic position privacy** — Balance invisible regardless of anonymity set size
-- **ZK-MPC bridge** — Hashed State Pattern provides mathematical binding between systems
-- **Real yield** — Marinade staking generates actual returns, not idle capital
-- **Composable** — The pattern extends naturally to lending, LP positions, and beyond
+**Claim:** Extends privacy INTO DeFi (yield-bearing), not just transfers
 
-### Limitations
-
-- **Entry privacy depends on anonymity set** — Position privacy remains strong, and privacy improves with adoption
-- **Batch window latency (~15 min)** — Acceptable for non-urgent deposits
-- **Relayer as coordination point** — Mitigated by permissionless batching; anyone can run a relayer
-- **Browser proving is slow (~30-60s)** — Acceptable UX with room for circuit optimization
-
-### Trust Assumptions
-
-- **Privacy Cash** — Assumes PC relayers don't collude. If violated, entry unlinkability weakens.
-- **Arcium MPC** — Assumes dishonest minority (at least 1 honest node). If violated, position privacy remains intact.
-- **Marinade** — Assumes the protocol is secure. If violated, yield source is at risk.
-- **Noir Verifier** — Assumes deployed bytecode matches source. If violated, invalid proofs could pass.
+- Same UTXO privacy model as Tornado/Zcash
+- But funds earn staking yield instead of sitting idle
+- Compliance-ready (works within regulatory frameworks)
 
 ---
 
 ## Summary
 
-![Summary](assets/diagrams/summary.png)
-
-**YieldCash** solves the position privacy gap in DeFi by combining:
-- **Privacy Cash** for entry unlinkability
-- **Arcium** for encrypted state storage
-- **Noir** for ZK-authorized operations
-- **Hashed State Pattern** for mathematical ZK-MPC binding
-
-The result: users can hold yield-bearing positions without exposing their balance, activity, or identity.
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           YIELDCASH IN ONE PICTURE                               │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  PROBLEM                                                                        │
+│  ───────                                                                         │
+│  Privacy pools = dead-end vaults (0% yield)                                     │
+│  Public DeFi = MEV extraction + surveillance                                    │
+│  Users must choose: Privacy OR Yield                                            │
+│                                                                                  │
+│                              ▼                                                   │
+│                                                                                  │
+│  SOLUTION: YieldCash                                                            │
+│  ───────────────────                                                             │
+│  ┌────────────────────────────────────────────────────────────────────────┐     │
+│  │                                                                         │     │
+│  │   Layer 1: UTXO Privacy          Same as Zcash/Tornado                 │     │
+│  │   ─────────────────────          (Merkle trees, nullifiers)            │     │
+│  │                                                                         │     │
+│  │   Layer 2: MEV Protection        Arcium batches encrypted intents      │     │
+│  │   ────────────────────           (no front-running)                    │     │
+│  │                                                                         │     │
+│  │   Layer 3: Selective Compliance  Noir ZK proofs                        │     │
+│  │   ─────────────────────────────  (prove facts, not balances)           │     │
+│  │                                                                         │     │
+│  │   + YIELD                        Pool stakes to Marinade (7-8% APY)    │     │
+│  │                                                                         │     │
+│  └────────────────────────────────────────────────────────────────────────┘     │
+│                                                                                  │
+│  RESULT: Privacy AND Yield — no tradeoff required                               │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
 ## References
 
-- [Privacy Cash SDK](https://github.com/Privacy-Cash/privacy-cash-sdk)
-- [Arcium Documentation](https://docs.arcium.com/developers)
-- [Noir on Solana (Sunspot)](https://github.com/solana-foundation/noir-examples)
+- [Noir Documentation](https://noir-lang.org/docs)
+- [Arcium Developer Docs](https://docs.arcium.com/developers)
+- [Sunspot: Noir on Solana](https://github.com/solana-foundation/noir-examples)
 - [Marinade Finance](https://docs.marinade.finance)
+- [Zcash Protocol Specification](https://zips.z.cash/protocol/protocol.pdf)
+
+---
+
+*Built for the Solana Privacy Hackathon 2026*

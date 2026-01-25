@@ -5,7 +5,6 @@
   "license": "MIT",
   "workspaces": [
     "client",
-    "app",
     "relayer",
     "tests"
   ],
