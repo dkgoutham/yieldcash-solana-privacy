@@ -15,7 +15,7 @@ yieldcash = "8Xr5vvjshTFqVtkMzrWNV2ZCw4pKqxNdoir1B1KdrNWR"
 url = "https://api.apr.dev"
 
 [provider]
-cluster = "devnet"
+cluster = "https://devnet.helius-rpc.com/?api-key=0e894b68-bfe8-4dca-825e-6bca69cda266"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
