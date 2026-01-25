@@ -3,9 +3,11 @@ use anchor_lang::prelude::*;
 pub mod constants;
 pub mod error;
 pub mod state;
+pub mod utils;
 
 use state::*;
 use constants::*;
+use utils::*;
 
 declare_id!("Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS");
 
@@ -15,12 +17,29 @@ pub mod yieldcash {
 
     pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
         let pool = &mut ctx.accounts.pool;
-        pool.bump = ctx.bumps.pool;
-        pool.leaf_count = 0;
+        let merkle_tree = &mut ctx.accounts.merkle_tree;
+        let nullifier_registry = &mut ctx.accounts.nullifier_registry;
+
+        let empty_root = compute_empty_root();
+
+        pool.root_history[0] = empty_root;
         pool.current_root_index = 0;
+        pool.leaf_count = 0;
+        pool.bump = ctx.bumps.pool;
+        pool.sol_vault_bump = ctx.bumps.sol_vault;
+        pool.msol_vault_bump = ctx.bumps.msol_vault;
         pool.buffer_ratio = DEFAULT_BUFFER_RATIO;
         pool.total_shares = 0;
         pool.immutable = true;
+
+        merkle_tree.current_root = empty_root;
+        merkle_tree.next_index = 0;
+        for i in 0..TREE_DEPTH {
+            merkle_tree.filled_subtrees[i] = ZEROS[i];
+        }
+
+        nullifier_registry.nullifiers = Vec::new();
+
         Ok(())
     }
 
@@ -43,6 +62,36 @@ pub struct Initialize<'info> {
         bump
     )]
     pub pool: Account<'info, ShieldedPool>,
+
+    #[account(
+        init,
+        payer = authority,
+        space = IncrementalMerkleTree::SIZE,
+        seeds = [MERKLE_SEED],
+        bump
+    )]
+    pub merkle_tree: Account<'info, IncrementalMerkleTree>,
+
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + 4 + 32 * 1000,
+        seeds = [NULLIFIER_SEED],
+        bump
+    )]
+    pub nullifier_registry: Account<'info, NullifierRegistry>,
+
+    #[account(
+        seeds = [SOL_VAULT_SEED],
+        bump
+    )]
+    pub sol_vault: SystemAccount<'info>,
+
+    #[account(
+        seeds = [MSOL_VAULT_SEED],
+        bump
+    )]
+    pub msol_vault: SystemAccount<'info>,
 
     #[account(mut)]
     pub authority: Signer<'info>,
