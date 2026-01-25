@@ -248,3 +248,166 @@ fn main(
     assert(is_valid_denomination(public_value_in));
     assert(is_valid_denomination(public_value_out));
 }
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+fn make_dummy_note() -> Note {
+    Note { value: 0, asset_type: 0, owner: 0, randomness: 0, denomination: 0, timestamp: 0 }
+}
+
+fn make_dummy_input() -> InputNote {
+    InputNote { note: make_dummy_note(), path: [0; 16], indices: [0; 16] }
+}
+
+/// Different secrets must produce different owner pubkeys (collision resistance).
+#[test]
+fn test_owner_pubkey_collision_resistance() {
+    let pk1 = compute_owner_pubkey(0x111);
+    let pk2 = compute_owner_pubkey(0x222);
+    let pk3 = compute_owner_pubkey(0x333);
+    assert(pk1 != pk2);
+    assert(pk2 != pk3);
+    assert(pk1 != pk3);
+}
+
+/// Commitment hiding: identical notes with different randomness must produce different commitments.
+#[test]
+fn test_commitment_hiding_property() {
+    let note1 = Note {
+        value: 1_000_000_000, asset_type: 1, owner: 0x1234,
+        randomness: 0xaaa, denomination: 3, timestamp: 1700000000,
+    };
+    let note2 = Note {
+        value: 1_000_000_000, asset_type: 1, owner: 0x1234,
+        randomness: 0xbbb, denomination: 3, timestamp: 1700000000,
+    };
+    assert(compute_commitment(note1) != compute_commitment(note2));
+}
+
+/// Commitment binding: changing any field must change the commitment.
+#[test]
+fn test_commitment_binding_property() {
+    let base = Note {
+        value: 1_000_000_000, asset_type: 1, owner: 0x1234,
+        randomness: 0xabcd, denomination: 3, timestamp: 1700000000,
+    };
+    let base_commit = compute_commitment(base);
+
+    // Change value
+    let changed_value = Note {
+        value: 2_000_000_000, asset_type: 1, owner: 0x1234,
+        randomness: 0xabcd, denomination: 3, timestamp: 1700000000,
+    };
+    assert(compute_commitment(changed_value) != base_commit);
+
+    // Change owner
+    let changed_owner = Note {
+        value: 1_000_000_000, asset_type: 1, owner: 0x5678,
+        randomness: 0xabcd, denomination: 3, timestamp: 1700000000,
+    };
+    assert(compute_commitment(changed_owner) != base_commit);
+
+    // Change timestamp
+    let changed_ts = Note {
+        value: 1_000_000_000, asset_type: 1, owner: 0x1234,
+        randomness: 0xabcd, denomination: 3, timestamp: 1800000000,
+    };
+    assert(compute_commitment(changed_ts) != base_commit);
+}
+
+/// Nullifier uniqueness: same commitment with different secrets must produce different nullifiers.
+#[test]
+fn test_nullifier_unlinkability() {
+    let commitment: Field = 0x12345678;
+    let n1 = compute_nullifier(commitment, 0x111);
+    let n2 = compute_nullifier(commitment, 0x222);
+    assert(n1 != n2);
+}
+
+/// Denomination validation: only fixed tiers (0, 0.05, 0.1, 0.5, 1, 5 SOL) are valid.
+#[test]
+fn test_denomination_enforcement() {
+    // Valid denominations
+    assert(is_valid_denomination(0));
+    assert(is_valid_denomination(50_000_000));
+    assert(is_valid_denomination(100_000_000));
+    assert(is_valid_denomination(500_000_000));
+    assert(is_valid_denomination(1_000_000_000));
+    assert(is_valid_denomination(5_000_000_000));
+
+    // Invalid: arbitrary amounts
+    assert(!is_valid_denomination(1));
+    assert(!is_valid_denomination(75_000_000));
+    assert(!is_valid_denomination(999_999_999));
+    assert(!is_valid_denomination(10_000_000_000));
+}
+
+/// Deposit: public SOL in, shielded note out.
+#[test]
+fn test_deposit_conservation() {
+    verify_value_conservation(0, 0, 1_000_000_000, 0, 1_000_000_000, 0, SCALE);
+}
+
+/// Withdraw: shielded note in, public SOL out.
+#[test]
+fn test_withdraw_conservation() {
+    verify_value_conservation(1_000_000_000, 0, 0, 0, 0, 1_000_000_000, SCALE);
+}
+
+/// Transfer: shielded note in, shielded note out (no public value).
+#[test]
+fn test_transfer_conservation() {
+    verify_value_conservation(1_000_000_000, 0, 1_000_000_000, 0, 0, 0, SCALE);
+}
+
+/// Merge: 2 notes in, 1 combined note out.
+#[test]
+fn test_merge_conservation() {
+    verify_value_conservation(500_000_000, 500_000_000, 1_000_000_000, 0, 0, 0, SCALE);
+}
+
+/// Split: 1 note in, 2 notes out.
+#[test]
+fn test_split_conservation() {
+    verify_value_conservation(1_000_000_000, 0, 500_000_000, 500_000_000, 0, 0, SCALE);
+}
+
+/// Yield accumulation: index > SCALE means shares are worth more.
+#[test]
+fn test_yield_accumulation() {
+    // 1 share now worth 1.1 SOL (10% yield)
+    let index = 1_100_000_000;
+    verify_value_conservation(1_000_000_000, 0, 0, 0, 0, 1_100_000_000, index);
+}
+
+/// Inflation attack: cannot create more value than deposited.
+#[test(should_fail)]
+fn test_inflation_attack_blocked() {
+    verify_value_conservation(0, 0, 2_000_000_000, 0, 1_000_000_000, 0, SCALE);
+}
+
+/// Division by zero: current_index = 0 must fail.
+#[test(should_fail)]
+fn test_zero_index_blocked() {
+    verify_value_conservation(0, 0, 0, 0, 0, 0, 0);
+}
+
+/// Dummy note malleability: dummy inputs must have nullifier = 0.
+#[test]
+fn test_dummy_note_nullifier_constraint() {
+    let dummy = make_dummy_input();
+    let secret: Field = 12345;
+    let owner = compute_owner_pubkey(secret);
+    verify_input_note(dummy, secret, 0, 0, owner);
+}
+
+/// Dummy note with non-zero nullifier must be rejected.
+#[test(should_fail)]
+fn test_dummy_note_fake_nullifier_blocked() {
+    let dummy = make_dummy_input();
+    let secret: Field = 12345;
+    let owner = compute_owner_pubkey(secret);
+    verify_input_note(dummy, secret, 0, 0x1234, owner);
+}
