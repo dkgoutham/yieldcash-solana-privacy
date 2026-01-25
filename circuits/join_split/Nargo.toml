@@ -1,0 +1,7 @@
+[package]
+name = "join_split"
+type = "bin"
+authors = ["YieldCash Team"]
+compiler_version = ">=1.0.0-beta.18"
+
+[dependencies]
