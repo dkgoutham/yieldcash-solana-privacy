@@ -36,7 +36,7 @@ pub enum SolanaClientError {
 
 /// Program IDs and seeds
 pub mod program {
-    pub const PROGRAM_ID: &str = "8Xr5vvjshTFqVtkMzrWNV2ZCw4pKqxNdoir1B1KdrNWR";
+    pub const PROGRAM_ID: &str = "7JHmbxEpEJJcy11eTWRTEgiZueC6QTbWYgxBjrMwHH6o";
     pub const VERIFIER_ID: &str = "8wT5a8Wog8VeWta3hmghJDngqDkRbFNN1xj619mmgZkW";
     pub const POOL_SEED: &[u8] = b"shielded_pool";
     pub const MERKLE_SEED: &[u8] = b"merkle_tree";

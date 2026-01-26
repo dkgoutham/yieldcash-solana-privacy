@@ -13,7 +13,7 @@ use std::process::Command;
 use acir::{AcirField, FieldElement};
 use thiserror::Error;
 
-use crate::crypto::{compute_owner_pubkey, field_to_bytes, CryptoError};
+use crate::crypto::{compute_owner_pubkey, compute_merkle_root, field_to_bytes, CryptoError};
 use crate::note::{compute_commitment, create_dummy_note};
 use crate::types::{AssetType, Note, MerkleProof, StoredNote, SCALE};
 
@@ -37,14 +37,15 @@ pub enum ProofGenError {
 
 /// Expected sizes for Groth16 artifacts
 pub const PROOF_SIZE: usize = 388;
-pub const PUBLIC_WITNESS_SIZE: usize = 332;
+/// 12-byte header + 13 × 32-byte field elements = 428 bytes
+pub const PUBLIC_WITNESS_SIZE: usize = 428;
 
 /// Result of generating a ZK proof
 #[derive(Debug)]
 pub struct GeneratedProof {
     /// Groth16 proof bytes (388 bytes)
     pub proof: Vec<u8>,
-    /// Public witness bytes (332 bytes: 12-byte header + 10 × 32-byte fields)
+    /// Public witness bytes (428 bytes: 12-byte header + 13 × 32-byte fields)
     pub public_witness: Vec<u8>,
     /// Output commitment 0
     pub output_commitment_0: [u8; 32],
@@ -90,6 +91,11 @@ pub struct DepositProofInput {
     pub master_secret: FieldElement,
     /// Deterministic randomness for the output note (use random_field() in production)
     pub output_randomness: FieldElement,
+    /// Insertion path from ClientMerkleTree::get_insertion_path()
+    pub insertion_siblings: [FieldElement; 16],
+    pub insertion_indices: [u8; 16],
+    pub insertion_old_root: FieldElement,
+    pub insertion_leaf_index: u32,
 }
 
 /// Input data for a withdraw proof
@@ -105,16 +111,22 @@ pub struct WithdrawProofInput {
     pub recipient: FieldElement,
     /// Deterministic randomness for the change note (use random_field() in production)
     pub change_randomness: FieldElement,
+    /// Insertion path for the change note (None = full withdrawal, no insertion)
+    pub insertion_siblings: Option<[FieldElement; 16]>,
+    pub insertion_indices: Option<[u8; 16]>,
+    pub insertion_old_root: Option<FieldElement>,
+    pub insertion_leaf_index: Option<u32>,
 }
 
 /// Generate a Groth16 proof for a deposit transaction.
 ///
 /// This function:
 /// 1. Computes the output note and commitments using the client SDK crypto
-/// 2. Writes Prover.toml with all circuit inputs
-/// 3. Runs `nargo execute` to generate the witness
-/// 4. Runs `sunspot prove` to generate the Groth16 proof
-/// 5. Returns the proof bytes, public witness bytes, and commitments
+/// 2. Computes the insertion new root from the commitment and insertion path
+/// 3. Writes Prover.toml with all circuit inputs (including insertion)
+/// 4. Runs `nargo execute` to generate the witness
+/// 5. Runs `sunspot prove` to generate the Groth16 proof
+/// 6. Returns the proof bytes, public witness bytes, and commitments
 pub fn generate_deposit_proof(
     input: &DepositProofInput,
     config: &ProofGenConfig,
@@ -140,6 +152,13 @@ pub fn generate_deposit_proof(
 
     let merkle_root = FieldElement::zero();
 
+    // Compute insertion new root: tree with output_commitment_0 at the insertion position
+    let insertion_new_root = compute_merkle_root(
+        out_0_commitment,
+        &input.insertion_siblings,
+        &input.insertion_indices,
+    )?;
+
     // Build Prover.toml
     let prover_toml = build_deposit_prover_toml(
         &merkle_root,
@@ -152,6 +171,11 @@ pub fn generate_deposit_proof(
         deposit_shares,
         &owner_pubkey,
         &input.output_randomness,
+        &input.insertion_siblings,
+        &input.insertion_indices,
+        &input.insertion_old_root,
+        &insertion_new_root,
+        input.insertion_leaf_index,
     );
 
     // Write Prover.toml and run pipeline
@@ -203,6 +227,27 @@ pub fn generate_withdraw_proof(
     let dummy = create_dummy_note();
     let out_1_commitment = compute_commitment(&dummy)?;
 
+    // Compute insertion fields
+    let (ins_siblings, ins_indices, ins_old_root, ins_new_root, ins_leaf_index) =
+        if let (Some(siblings), Some(indices), Some(old_root), Some(leaf_idx)) = (
+            input.insertion_siblings.as_ref(),
+            input.insertion_indices.as_ref(),
+            input.insertion_old_root,
+            input.insertion_leaf_index,
+        ) {
+            let new_root = compute_merkle_root(change_commitment, siblings, indices)?;
+            (*siblings, *indices, old_root, new_root, leaf_idx)
+        } else {
+            // No insertion: all zeros
+            (
+                [FieldElement::zero(); 16],
+                [0u8; 16],
+                FieldElement::zero(),
+                FieldElement::zero(),
+                0u32,
+            )
+        };
+
     // Build Prover.toml
     let prover_toml = build_withdraw_prover_toml(
         &input.merkle_root,
@@ -219,6 +264,11 @@ pub fn generate_withdraw_proof(
         change_note.as_ref(),
         &input.change_randomness,
         &owner_pubkey,
+        &ins_siblings,
+        &ins_indices,
+        &ins_old_root,
+        &ins_new_root,
+        ins_leaf_index,
     )?;
 
     let (proof, pw) = run_proof_pipeline(&prover_toml, config)?;
@@ -243,7 +293,21 @@ fn build_deposit_prover_toml(
     deposit_shares: u64,
     owner_pubkey: &FieldElement,
     randomness: &FieldElement,
+    insertion_siblings: &[FieldElement; 16],
+    insertion_indices: &[u8; 16],
+    insertion_old_root: &FieldElement,
+    insertion_new_root: &FieldElement,
+    insertion_leaf_index: u32,
 ) -> String {
+    let ins_siblings_str: Vec<String> = insertion_siblings
+        .iter()
+        .map(|f| format!("\"{}\"", field_to_hex(f)))
+        .collect();
+    let ins_indices_str: Vec<String> = insertion_indices
+        .iter()
+        .map(|i| format!("\"{}\"", i))
+        .collect();
+
     format!(
         r#"# Auto-generated by client-rs SDK
 merkle_root = "{merkle_root}"
@@ -256,8 +320,13 @@ public_value_out = "0"
 current_index = "{current_index}"
 current_timestamp = "{current_timestamp}"
 recipient = "0"
+insertion_old_root = "{ins_old_root}"
+insertion_new_root = "{ins_new_root}"
+insertion_leaf_index = "{ins_leaf_index}"
 
 master_secret = "{master_secret_hex}"
+insertion_siblings = [{ins_siblings}]
+insertion_indices = [{ins_indices}]
 
 [in_0]
 indices = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
@@ -305,7 +374,12 @@ timestamp = "0"
         deposit_amount = deposit_amount,
         current_index = current_index,
         current_timestamp = current_timestamp,
+        ins_old_root = field_to_hex(insertion_old_root),
+        ins_new_root = field_to_hex(insertion_new_root),
+        ins_leaf_index = insertion_leaf_index,
         master_secret_hex = field_to_hex(master_secret),
+        ins_siblings = ins_siblings_str.join(", "),
+        ins_indices = ins_indices_str.join(", "),
         deposit_shares = deposit_shares,
         owner_hex = field_to_hex(owner_pubkey),
         randomness_hex = field_to_hex(randomness),
@@ -313,6 +387,7 @@ timestamp = "0"
 }
 
 /// Build Prover.toml string for a withdraw
+#[allow(clippy::too_many_arguments)]
 fn build_withdraw_prover_toml(
     merkle_root: &FieldElement,
     nullifier: &FieldElement,
@@ -328,6 +403,11 @@ fn build_withdraw_prover_toml(
     change_note: Option<&Note>,
     _change_randomness: &FieldElement,
     _owner_pubkey: &FieldElement,
+    insertion_siblings: &[FieldElement; 16],
+    insertion_indices: &[u8; 16],
+    insertion_old_root: &FieldElement,
+    insertion_new_root: &FieldElement,
+    insertion_leaf_index: u32,
 ) -> Result<String, ProofGenError> {
     // Format merkle path and indices arrays
     let path_str: Vec<String> = merkle_proof
@@ -337,6 +417,15 @@ fn build_withdraw_prover_toml(
         .collect();
     let indices_str: Vec<String> = merkle_proof
         .indices
+        .iter()
+        .map(|i| format!("\"{}\"", i))
+        .collect();
+
+    let ins_siblings_str: Vec<String> = insertion_siblings
+        .iter()
+        .map(|f| format!("\"{}\"", field_to_hex(f)))
+        .collect();
+    let ins_indices_str: Vec<String> = insertion_indices
         .iter()
         .map(|i| format!("\"{}\"", i))
         .collect();
@@ -371,8 +460,13 @@ public_value_out = "{withdraw_amount}"
 current_index = "{current_index}"
 current_timestamp = "{current_timestamp}"
 recipient = "{recipient}"
+insertion_old_root = "{ins_old_root}"
+insertion_new_root = "{ins_new_root}"
+insertion_leaf_index = "{ins_leaf_index}"
 
 master_secret = "{master_secret_hex}"
+insertion_siblings = [{ins_siblings}]
+insertion_indices = [{ins_indices}]
 
 [in_0]
 indices = [{indices}]
@@ -422,7 +516,12 @@ timestamp = "0"
         current_index = current_index,
         current_timestamp = current_timestamp,
         recipient = field_to_hex(recipient),
+        ins_old_root = field_to_hex(insertion_old_root),
+        ins_new_root = field_to_hex(insertion_new_root),
+        ins_leaf_index = insertion_leaf_index,
         master_secret_hex = field_to_hex(master_secret),
+        ins_siblings = ins_siblings_str.join(", "),
+        ins_indices = ins_indices_str.join(", "),
         indices = indices_str.join(", "),
         path = path_str.join(", "),
         in_value = in_note.value,
@@ -514,7 +613,6 @@ fn run_proof_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::VALID_DENOMINATIONS;
 
     #[test]
     fn test_build_deposit_prover_toml() {
@@ -535,6 +633,12 @@ mod tests {
         let dummy = create_dummy_note();
         let out_1_commit = compute_commitment(&dummy).unwrap();
 
+        // Dummy insertion path (all zeros for testing)
+        let ins_siblings = [FieldElement::zero(); 16];
+        let ins_indices = [0u8; 16];
+        let ins_old_root = FieldElement::zero();
+        let ins_new_root = FieldElement::zero();
+
         let toml = build_deposit_prover_toml(
             &merkle_root,
             &out_0_commit,
@@ -546,6 +650,11 @@ mod tests {
             50_000_000,
             &owner,
             &randomness,
+            &ins_siblings,
+            &ins_indices,
+            &ins_old_root,
+            &ins_new_root,
+            0,
         );
 
         // Verify key fields are present
@@ -556,5 +665,10 @@ mod tests {
         assert!(toml.contains("[in_0]"));
         assert!(toml.contains("[out_0]"));
         assert!(toml.contains("[out_1]"));
+        assert!(toml.contains("insertion_old_root"));
+        assert!(toml.contains("insertion_new_root"));
+        assert!(toml.contains("insertion_leaf_index"));
+        assert!(toml.contains("insertion_siblings"));
+        assert!(toml.contains("insertion_indices"));
     }
 }
