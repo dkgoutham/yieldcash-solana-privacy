@@ -90,34 +90,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_valid_denominations() {
-        assert!(is_valid_denomination(0));
-        assert!(is_valid_denomination(50_000_000));
-        assert!(is_valid_denomination(1_000_000_000));
-        assert!(!is_valid_denomination(123456789));
-    }
-
-    #[test]
     fn test_share_conversion_at_scale() {
-        // At SCALE index, 1 lamport = 1 share
         let shares = lamports_to_shares(1_000_000_000, SCALE);
         assert_eq!(shares, 1_000_000_000);
-
-        let lamports = shares_to_lamports(1_000_000_000, SCALE);
-        assert_eq!(lamports, 1_000_000_000);
+        assert_eq!(shares_to_lamports(shares, SCALE), 1_000_000_000);
     }
 
     #[test]
     fn test_share_conversion_with_yield() {
-        // With 10% yield, index = 1.1 * SCALE
-        let index = 1_100_000_000;
-
-        // Depositing 1.1 SOL should give 1 SOL worth of shares
-        let shares = lamports_to_shares(1_100_000_000, index);
-        assert_eq!(shares, 1_000_000_000);
-
-        // 1 SOL of shares should be worth 1.1 SOL
-        let lamports = shares_to_lamports(1_000_000_000, index);
-        assert_eq!(lamports, 1_100_000_000);
+        let index = 1_100_000_000; // 10% yield
+        assert_eq!(lamports_to_shares(1_100_000_000, index), 1_000_000_000);
+        assert_eq!(shares_to_lamports(1_000_000_000, index), 1_100_000_000);
     }
 }

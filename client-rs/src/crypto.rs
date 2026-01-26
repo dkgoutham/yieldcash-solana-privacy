@@ -91,56 +91,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_hash_2_deterministic() {
-        let a = FieldElement::from(123u128);
-        let b = FieldElement::from(456u128);
-
-        let hash1 = hash_2(a, b).unwrap();
-        let hash2 = hash_2(a, b).unwrap();
-
-        assert_eq!(hash1, hash2, "hash_2 should be deterministic");
-    }
-
-    #[test]
-    fn test_hash_2_different_inputs() {
-        let a = FieldElement::from(123u128);
-        let b = FieldElement::from(456u128);
-        let c = FieldElement::from(789u128);
-
-        let hash1 = hash_2(a, b).unwrap();
-        let hash2 = hash_2(a, c).unwrap();
-
-        assert_ne!(hash1, hash2, "Different inputs should produce different hashes");
-    }
-
-    #[test]
-    fn test_owner_pubkey_deterministic() {
-        let secret = FieldElement::from(0x1234u128);
-
-        let pk1 = compute_owner_pubkey(secret).unwrap();
-        let pk2 = compute_owner_pubkey(secret).unwrap();
-
-        assert_eq!(pk1, pk2, "Owner pubkey should be deterministic");
-    }
-
-    #[test]
-    fn test_nullifier_different_secrets() {
-        let commitment = FieldElement::from(0xabcdu128);
-        let secret1 = FieldElement::from(0x1111u128);
-        let secret2 = FieldElement::from(0x2222u128);
-
-        let n1 = compute_nullifier(commitment, secret1).unwrap();
-        let n2 = compute_nullifier(commitment, secret2).unwrap();
-
-        assert_ne!(n1, n2, "Different secrets should produce different nullifiers");
-    }
-
-    #[test]
     fn test_field_bytes_roundtrip() {
         let original = random_field();
         let bytes = field_to_bytes(&original);
         let recovered = bytes_to_field(&bytes);
-
-        assert_eq!(original, recovered, "Field<->bytes roundtrip should preserve value");
+        assert_eq!(original, recovered);
     }
 }

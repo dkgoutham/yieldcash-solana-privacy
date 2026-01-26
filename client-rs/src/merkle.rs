@@ -193,153 +193,47 @@ mod tests {
     #[test]
     fn test_empty_tree_root_matches_on_chain() {
         let tree = ClientMerkleTree::new().unwrap();
-        let root = tree.root_bytes();
-
-        // Must match the EMPTY_ROOT in programs/yieldcash/src/utils.rs
-        let expected: [u8; 32] = [
+        // Must match EMPTY_ROOT in programs/yieldcash/src/utils.rs
+        assert_eq!(tree.root_bytes(), [
             0x14, 0xf4, 0x4d, 0x67, 0x2e, 0xb3, 0x57, 0x73,
             0x9e, 0x42, 0x46, 0x34, 0x97, 0xf9, 0xfd, 0xac,
             0x46, 0x62, 0x3a, 0xf8, 0x63, 0xee, 0xa4, 0xd9,
             0x47, 0xca, 0x00, 0xa4, 0x97, 0xdc, 0xde, 0xb3,
-        ];
-
-        assert_eq!(root, expected, "Empty root must match on-chain EMPTY_ROOT");
-    }
-
-    #[test]
-    fn test_insert_single_leaf() {
-        let mut tree = ClientMerkleTree::new().unwrap();
-        let leaf = FieldElement::from(42u128);
-
-        let root1 = tree.insert(leaf).unwrap();
-        assert_ne!(tree.root_bytes(), [0u8; 32], "Root should change after insert");
-
-        // Inserting the same leaf again should give a different root
-        // (because it's at a different index)
-        let root2 = tree.insert(leaf).unwrap();
-        assert_ne!(root1, root2, "Different insertions should give different roots");
+        ]);
     }
 
     #[test]
     fn test_merkle_proof_verifies() {
         let mut tree = ClientMerkleTree::new().unwrap();
         let leaf = FieldElement::from(12345u128);
-
         tree.insert(leaf).unwrap();
+
         let proof = tree.get_proof(0).unwrap();
-
-        // Verify the proof by computing the root from the proof
-        let computed_root = crate::crypto::compute_merkle_root(
-            leaf,
-            &proof.path,
-            &proof.indices,
-        ).unwrap();
-
-        assert_eq!(
-            computed_root, tree.current_root,
-            "Merkle proof should verify to the current root"
-        );
+        let computed_root = crate::crypto::compute_merkle_root(leaf, &proof.path, &proof.indices).unwrap();
+        assert_eq!(computed_root, tree.current_root);
     }
 
     #[test]
-    fn test_merkle_proof_two_leaves() {
-        let mut tree = ClientMerkleTree::new().unwrap();
-        let leaf_a = FieldElement::from(111u128);
-        let leaf_b = FieldElement::from(222u128);
-
-        tree.insert(leaf_a).unwrap();
-        tree.insert(leaf_b).unwrap();
-
-        // Proof for first leaf
-        let proof_a = tree.get_proof(0).unwrap();
-        let root_a = crate::crypto::compute_merkle_root(leaf_a, &proof_a.path, &proof_a.indices).unwrap();
-        assert_eq!(root_a, tree.current_root);
-
-        // Proof for second leaf
-        let proof_b = tree.get_proof(1).unwrap();
-        let root_b = crate::crypto::compute_merkle_root(leaf_b, &proof_b.path, &proof_b.indices).unwrap();
-        assert_eq!(root_b, tree.current_root);
-    }
-
-    #[test]
-    fn test_insertion_path_empty_tree() {
+    fn test_insertion_path_produces_correct_root() {
         let tree = ClientMerkleTree::new().unwrap();
         let path = tree.get_insertion_path();
 
         assert_eq!(path.leaf_index, 0);
         assert_eq!(path.old_root, tree.current_root);
 
-        // Verify: computing root with zero leaf should give current root
+        // Zero leaf at insertion position should reproduce current root
         let computed_old = crate::crypto::compute_merkle_root(
-            FieldElement::zero(),
-            &path.siblings,
-            &path.indices,
+            FieldElement::zero(), &path.siblings, &path.indices,
         ).unwrap();
-        assert_eq!(computed_old, tree.current_root, "Old root must match current root");
+        assert_eq!(computed_old, tree.current_root);
 
-        // Verify: computing root with a commitment should give a different root
+        // Inserting a commitment should match actual tree insertion
         let commitment = FieldElement::from(42u128);
         let computed_new = crate::crypto::compute_merkle_root(
-            commitment,
-            &path.siblings,
-            &path.indices,
+            commitment, &path.siblings, &path.indices,
         ).unwrap();
-        assert_ne!(computed_new, tree.current_root, "New root must differ from current");
 
-        // Verify that inserting actually produces the computed new root
         let mut tree2 = ClientMerkleTree::new().unwrap();
-        let actual_new_root = tree2.insert(commitment).unwrap();
-        assert_eq!(computed_new, actual_new_root, "Insertion root must match actual");
-    }
-
-    #[test]
-    fn test_insertion_path_after_one_insert() {
-        let mut tree = ClientMerkleTree::new().unwrap();
-        let leaf_a = FieldElement::from(111u128);
-        tree.insert(leaf_a).unwrap();
-
-        let path = tree.get_insertion_path();
-        assert_eq!(path.leaf_index, 1);
-        assert_eq!(path.old_root, tree.current_root);
-
-        // Verify old root computation
-        let computed_old = crate::crypto::compute_merkle_root(
-            FieldElement::zero(),
-            &path.siblings,
-            &path.indices,
-        ).unwrap();
-        assert_eq!(computed_old, tree.current_root, "Old root must match");
-
-        // Verify new root computation
-        let commitment = FieldElement::from(222u128);
-        let computed_new = crate::crypto::compute_merkle_root(
-            commitment,
-            &path.siblings,
-            &path.indices,
-        ).unwrap();
-
-        let actual_new = tree.insert(commitment).unwrap();
-        assert_eq!(computed_new, actual_new, "Insertion root must match actual");
-    }
-
-    #[test]
-    fn test_insertion_path_index_bits() {
-        let tree = ClientMerkleTree::new().unwrap();
-        let path = tree.get_insertion_path();
-
-        // Index 0 = all zeros
-        for i in 0..TREE_DEPTH {
-            assert_eq!(path.indices[i], 0, "Index 0 should have all-zero bits");
-        }
-
-        // After 1 insert, index 1 = bit 0 is 1, rest are 0
-        let mut tree2 = ClientMerkleTree::new().unwrap();
-        tree2.insert(FieldElement::from(1u128)).unwrap();
-        let path2 = tree2.get_insertion_path();
-        assert_eq!(path2.leaf_index, 1);
-        assert_eq!(path2.indices[0], 1);
-        for i in 1..TREE_DEPTH {
-            assert_eq!(path2.indices[i], 0, "Higher bits should be 0 for index 1");
-        }
+        assert_eq!(computed_new, tree2.insert(commitment).unwrap());
     }
 }

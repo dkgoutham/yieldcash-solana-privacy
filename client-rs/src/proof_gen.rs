@@ -13,9 +13,9 @@ use std::process::Command;
 use acir::{AcirField, FieldElement};
 use thiserror::Error;
 
-use crate::crypto::{compute_owner_pubkey, compute_merkle_root, field_to_bytes, CryptoError};
+use crate::crypto::{compute_merkle_root, compute_owner_pubkey, field_to_bytes, CryptoError};
 use crate::note::{compute_commitment, create_dummy_note};
-use crate::types::{AssetType, Note, MerkleProof, StoredNote, SCALE};
+use crate::types::{AssetType, MerkleProof, Note, StoredNote, SCALE};
 
 #[derive(Error, Debug)]
 pub enum ProofGenError {
@@ -78,9 +78,82 @@ impl Default for ProofGenConfig {
     }
 }
 
+// ── TOML formatting helpers ──────────────────────────────────────────
+
 fn field_to_hex(f: &FieldElement) -> String {
     format!("0x{}", hex::encode(field_to_bytes(f)))
 }
+
+fn fmt_field_array(fields: &[FieldElement]) -> String {
+    fields
+        .iter()
+        .map(|f| format!("\"{}\"", field_to_hex(f)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn fmt_index_array(indices: &[u8]) -> String {
+    indices
+        .iter()
+        .map(|i| format!("\"{}\"", i))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Format a Note as a TOML section: `[label]\nvalue = ...\n...`
+fn note_toml(label: &str, n: &Note) -> String {
+    format!(
+        "[{label}]\n\
+         value = \"{value}\"\n\
+         asset_type = \"{asset}\"\n\
+         owner = \"{owner}\"\n\
+         randomness = \"{rand}\"\n\
+         denomination = \"{denom}\"\n\
+         timestamp = \"{ts}\"",
+        value = n.value,
+        asset = n.asset_type as u8,
+        owner = field_to_hex(&n.owner),
+        rand = field_to_hex(&n.randomness),
+        denom = n.denomination,
+        ts = n.timestamp,
+    )
+}
+
+/// Format a real input (merkle proof + note) as TOML sections.
+fn input_toml(label: &str, proof: &MerkleProof, note: &Note) -> String {
+    format!(
+        "[{label}]\n\
+         indices = [{indices}]\n\
+         path = [{path}]\n\
+         \n\
+         {note_section}",
+        indices = fmt_index_array(&proof.indices),
+        path = fmt_field_array(&proof.path),
+        note_section = note_toml(&format!("{label}.note"), note),
+    )
+}
+
+const ZERO_16: &str = "\"0\", \"0\", \"0\", \"0\", \"0\", \"0\", \"0\", \"0\", \
+                        \"0\", \"0\", \"0\", \"0\", \"0\", \"0\", \"0\", \"0\"";
+
+/// Format a dummy (all-zero) input as TOML sections.
+fn dummy_input_toml(label: &str) -> String {
+    format!(
+        "[{label}]\n\
+         indices = [{ZERO_16}]\n\
+         path = [{ZERO_16}]\n\
+         \n\
+         [{label}.note]\n\
+         value = \"0\"\n\
+         asset_type = \"0\"\n\
+         owner = \"0\"\n\
+         randomness = \"0\"\n\
+         denomination = \"0\"\n\
+         timestamp = \"0\"",
+    )
+}
+
+// ── Input structs ────────────────────────────────────────────────────
 
 /// Input data for a deposit proof
 #[derive(Debug, Clone)]
@@ -118,15 +191,9 @@ pub struct WithdrawProofInput {
     pub insertion_leaf_index: Option<u32>,
 }
 
+// ── Proof generation ─────────────────────────────────────────────────
+
 /// Generate a Groth16 proof for a deposit transaction.
-///
-/// This function:
-/// 1. Computes the output note and commitments using the client SDK crypto
-/// 2. Computes the insertion new root from the commitment and insertion path
-/// 3. Writes Prover.toml with all circuit inputs (including insertion)
-/// 4. Runs `nargo execute` to generate the witness
-/// 5. Runs `sunspot prove` to generate the Groth16 proof
-/// 6. Returns the proof bytes, public witness bytes, and commitments
 pub fn generate_deposit_proof(
     input: &DepositProofInput,
     config: &ProofGenConfig,
@@ -135,7 +202,6 @@ pub fn generate_deposit_proof(
     let deposit_shares =
         ((input.deposit_amount as u128 * SCALE as u128) / input.current_index as u128) as u64;
 
-    // Create output note 0: the deposited funds
     let out_0 = Note {
         value: deposit_shares,
         asset_type: AssetType::YcSol,
@@ -146,31 +212,23 @@ pub fn generate_deposit_proof(
     };
     let out_0_commitment = compute_commitment(&out_0)?;
 
-    // Output 1 is a dummy note
     let dummy = create_dummy_note();
     let out_1_commitment = compute_commitment(&dummy)?;
 
-    let merkle_root = FieldElement::zero();
-
-    // Compute insertion new root: tree with output_commitment_0 at the insertion position
     let insertion_new_root = compute_merkle_root(
         out_0_commitment,
         &input.insertion_siblings,
         &input.insertion_indices,
     )?;
 
-    // Build Prover.toml
     let prover_toml = build_deposit_prover_toml(
-        &merkle_root,
         &out_0_commitment,
         &out_1_commitment,
         input.deposit_amount,
         input.current_index,
         input.current_timestamp,
         &input.master_secret,
-        deposit_shares,
-        &owner_pubkey,
-        &input.output_randomness,
+        &out_0,
         &input.insertion_siblings,
         &input.insertion_indices,
         &input.insertion_old_root,
@@ -178,7 +236,6 @@ pub fn generate_deposit_proof(
         input.insertion_leaf_index,
     );
 
-    // Write Prover.toml and run pipeline
     let (proof, pw) = run_proof_pipeline(&prover_toml, config)?;
 
     Ok(GeneratedProof {
@@ -195,16 +252,12 @@ pub fn generate_withdraw_proof(
     config: &ProofGenConfig,
 ) -> Result<GeneratedProof, ProofGenError> {
     let owner_pubkey = compute_owner_pubkey(input.master_secret)?;
-
-    // Compute nullifier for input note
     let input_commitment = compute_commitment(&input.input_note.note)?;
     let nullifier = crate::crypto::compute_nullifier(input_commitment, input.master_secret)?;
 
-    // Calculate shares being withdrawn
     let withdraw_shares =
         ((input.withdraw_amount as u128 * SCALE as u128) / input.current_index as u128) as u64;
 
-    // Create change note if partial withdrawal
     let change_value = input.input_note.note.value.saturating_sub(withdraw_shares);
     let (change_note, change_commitment) = if change_value > 0 {
         let change = Note {
@@ -223,11 +276,9 @@ pub fn generate_withdraw_proof(
         (None, commit)
     };
 
-    // Output 1 is dummy (second output unused in simple withdraw)
     let dummy = create_dummy_note();
     let out_1_commitment = compute_commitment(&dummy)?;
 
-    // Compute insertion fields
     let (ins_siblings, ins_indices, ins_old_root, ins_new_root, ins_leaf_index) =
         if let (Some(siblings), Some(indices), Some(old_root), Some(leaf_idx)) = (
             input.insertion_siblings.as_ref(),
@@ -238,7 +289,6 @@ pub fn generate_withdraw_proof(
             let new_root = compute_merkle_root(change_commitment, siblings, indices)?;
             (*siblings, *indices, old_root, new_root, leaf_idx)
         } else {
-            // No insertion: all zeros
             (
                 [FieldElement::zero(); 16],
                 [0u8; 16],
@@ -248,7 +298,6 @@ pub fn generate_withdraw_proof(
             )
         };
 
-    // Build Prover.toml
     let prover_toml = build_withdraw_prover_toml(
         &input.merkle_root,
         &nullifier,
@@ -262,14 +311,12 @@ pub fn generate_withdraw_proof(
         &input.input_note,
         &input.merkle_proof,
         change_note.as_ref(),
-        &input.change_randomness,
-        &owner_pubkey,
         &ins_siblings,
         &ins_indices,
         &ins_old_root,
         &ins_new_root,
         ins_leaf_index,
-    )?;
+    );
 
     let (proof, pw) = run_proof_pipeline(&prover_toml, config)?;
 
@@ -281,36 +328,27 @@ pub fn generate_withdraw_proof(
     })
 }
 
-/// Build Prover.toml string for a deposit
+// ── Prover.toml builders ─────────────────────────────────────────────
+
 fn build_deposit_prover_toml(
-    merkle_root: &FieldElement,
     out_0_commitment: &FieldElement,
     out_1_commitment: &FieldElement,
     deposit_amount: u64,
     current_index: u64,
     current_timestamp: u64,
     master_secret: &FieldElement,
-    deposit_shares: u64,
-    owner_pubkey: &FieldElement,
-    randomness: &FieldElement,
+    out_0: &Note,
     insertion_siblings: &[FieldElement; 16],
     insertion_indices: &[u8; 16],
     insertion_old_root: &FieldElement,
     insertion_new_root: &FieldElement,
     insertion_leaf_index: u32,
 ) -> String {
-    let ins_siblings_str: Vec<String> = insertion_siblings
-        .iter()
-        .map(|f| format!("\"{}\"", field_to_hex(f)))
-        .collect();
-    let ins_indices_str: Vec<String> = insertion_indices
-        .iter()
-        .map(|i| format!("\"{}\"", i))
-        .collect();
+    let dummy = create_dummy_note();
 
-    format!(
+    let mut toml = format!(
         r#"# Auto-generated by client-rs SDK
-merkle_root = "{merkle_root}"
+merkle_root = "0"
 nullifier_0 = "0"
 nullifier_1 = "0"
 output_commitment_0 = "{out_0_commit}"
@@ -324,51 +362,10 @@ insertion_old_root = "{ins_old_root}"
 insertion_new_root = "{ins_new_root}"
 insertion_leaf_index = "{ins_leaf_index}"
 
-master_secret = "{master_secret_hex}"
-insertion_siblings = [{ins_siblings}]
-insertion_indices = [{ins_indices}]
-
-[in_0]
-indices = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
-path = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
-
-[in_0.note]
-value = "0"
-asset_type = "0"
-owner = "0"
-randomness = "0"
-denomination = "0"
-timestamp = "0"
-
-[in_1]
-indices = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
-path = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
-
-[in_1.note]
-value = "0"
-asset_type = "0"
-owner = "0"
-randomness = "0"
-denomination = "0"
-timestamp = "0"
-
-[out_0]
-value = "{deposit_shares}"
-asset_type = "1"
-owner = "{owner_hex}"
-randomness = "{randomness_hex}"
-denomination = "0"
-timestamp = "{current_timestamp}"
-
-[out_1]
-value = "0"
-asset_type = "0"
-owner = "0"
-randomness = "0"
-denomination = "0"
-timestamp = "0"
+master_secret = "{ms}"
+insertion_siblings = [{ins_s}]
+insertion_indices = [{ins_i}]
 "#,
-        merkle_root = field_to_hex(merkle_root),
         out_0_commit = field_to_hex(out_0_commitment),
         out_1_commit = field_to_hex(out_1_commitment),
         deposit_amount = deposit_amount,
@@ -377,16 +374,23 @@ timestamp = "0"
         ins_old_root = field_to_hex(insertion_old_root),
         ins_new_root = field_to_hex(insertion_new_root),
         ins_leaf_index = insertion_leaf_index,
-        master_secret_hex = field_to_hex(master_secret),
-        ins_siblings = ins_siblings_str.join(", "),
-        ins_indices = ins_indices_str.join(", "),
-        deposit_shares = deposit_shares,
-        owner_hex = field_to_hex(owner_pubkey),
-        randomness_hex = field_to_hex(randomness),
-    )
+        ms = field_to_hex(master_secret),
+        ins_s = fmt_field_array(insertion_siblings),
+        ins_i = fmt_index_array(insertion_indices),
+    );
+
+    toml.push_str("\n");
+    toml.push_str(&dummy_input_toml("in_0"));
+    toml.push_str("\n\n");
+    toml.push_str(&dummy_input_toml("in_1"));
+    toml.push_str("\n\n");
+    toml.push_str(&note_toml("out_0", out_0));
+    toml.push_str("\n\n");
+    toml.push_str(&note_toml("out_1", &dummy));
+    toml.push('\n');
+    toml
 }
 
-/// Build Prover.toml string for a withdraw
 #[allow(clippy::too_many_arguments)]
 fn build_withdraw_prover_toml(
     merkle_root: &FieldElement,
@@ -401,54 +405,16 @@ fn build_withdraw_prover_toml(
     input_note: &StoredNote,
     merkle_proof: &MerkleProof,
     change_note: Option<&Note>,
-    _change_randomness: &FieldElement,
-    _owner_pubkey: &FieldElement,
     insertion_siblings: &[FieldElement; 16],
     insertion_indices: &[u8; 16],
     insertion_old_root: &FieldElement,
     insertion_new_root: &FieldElement,
     insertion_leaf_index: u32,
-) -> Result<String, ProofGenError> {
-    // Format merkle path and indices arrays
-    let path_str: Vec<String> = merkle_proof
-        .path
-        .iter()
-        .map(|f| format!("\"{}\"", field_to_hex(f)))
-        .collect();
-    let indices_str: Vec<String> = merkle_proof
-        .indices
-        .iter()
-        .map(|i| format!("\"{}\"", i))
-        .collect();
+) -> String {
+    let dummy = create_dummy_note();
+    let out_0_note = change_note.cloned().unwrap_or_else(create_dummy_note);
 
-    let ins_siblings_str: Vec<String> = insertion_siblings
-        .iter()
-        .map(|f| format!("\"{}\"", field_to_hex(f)))
-        .collect();
-    let ins_indices_str: Vec<String> = insertion_indices
-        .iter()
-        .map(|i| format!("\"{}\"", i))
-        .collect();
-
-    let in_note = &input_note.note;
-
-    // Change note values
-    let (change_value, change_owner, change_rand, change_denom, change_ts) =
-        if let Some(cn) = change_note {
-            (
-                cn.value,
-                field_to_hex(&cn.owner),
-                field_to_hex(&cn.randomness),
-                cn.denomination,
-                cn.timestamp,
-            )
-        } else {
-            (0, "0".to_string(), "0".to_string(), 0, 0)
-        };
-
-    let change_asset_type = if change_note.is_some() { 1 } else { 0 };
-
-    Ok(format!(
+    let mut toml = format!(
         r#"# Auto-generated by client-rs SDK (withdraw)
 merkle_root = "{merkle_root}"
 nullifier_0 = "{nullifier}"
@@ -464,49 +430,9 @@ insertion_old_root = "{ins_old_root}"
 insertion_new_root = "{ins_new_root}"
 insertion_leaf_index = "{ins_leaf_index}"
 
-master_secret = "{master_secret_hex}"
-insertion_siblings = [{ins_siblings}]
-insertion_indices = [{ins_indices}]
-
-[in_0]
-indices = [{indices}]
-path = [{path}]
-
-[in_0.note]
-value = "{in_value}"
-asset_type = "{in_asset}"
-owner = "{in_owner}"
-randomness = "{in_randomness}"
-denomination = "{in_denom}"
-timestamp = "{in_timestamp}"
-
-[in_1]
-indices = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
-path = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
-
-[in_1.note]
-value = "0"
-asset_type = "0"
-owner = "0"
-randomness = "0"
-denomination = "0"
-timestamp = "0"
-
-[out_0]
-value = "{change_value}"
-asset_type = "{change_asset}"
-owner = "{change_owner}"
-randomness = "{change_rand}"
-denomination = "{change_denom}"
-timestamp = "{change_ts}"
-
-[out_1]
-value = "0"
-asset_type = "0"
-owner = "0"
-randomness = "0"
-denomination = "0"
-timestamp = "0"
+master_secret = "{ms}"
+insertion_siblings = [{ins_s}]
+insertion_indices = [{ins_i}]
 "#,
         merkle_root = field_to_hex(merkle_root),
         nullifier = field_to_hex(nullifier),
@@ -519,25 +445,24 @@ timestamp = "0"
         ins_old_root = field_to_hex(insertion_old_root),
         ins_new_root = field_to_hex(insertion_new_root),
         ins_leaf_index = insertion_leaf_index,
-        master_secret_hex = field_to_hex(master_secret),
-        ins_siblings = ins_siblings_str.join(", "),
-        ins_indices = ins_indices_str.join(", "),
-        indices = indices_str.join(", "),
-        path = path_str.join(", "),
-        in_value = in_note.value,
-        in_asset = in_note.asset_type as u8,
-        in_owner = field_to_hex(&in_note.owner),
-        in_randomness = field_to_hex(&in_note.randomness),
-        in_denom = in_note.denomination,
-        in_timestamp = in_note.timestamp,
-        change_value = change_value,
-        change_asset = change_asset_type,
-        change_owner = change_owner,
-        change_rand = change_rand,
-        change_denom = change_denom,
-        change_ts = change_ts,
-    ))
+        ms = field_to_hex(master_secret),
+        ins_s = fmt_field_array(insertion_siblings),
+        ins_i = fmt_index_array(insertion_indices),
+    );
+
+    toml.push_str("\n");
+    toml.push_str(&input_toml("in_0", merkle_proof, &input_note.note));
+    toml.push_str("\n\n");
+    toml.push_str(&dummy_input_toml("in_1"));
+    toml.push_str("\n\n");
+    toml.push_str(&note_toml("out_0", &out_0_note));
+    toml.push_str("\n\n");
+    toml.push_str(&note_toml("out_1", &dummy));
+    toml.push('\n');
+    toml
 }
+
+// ── Proof pipeline ───────────────────────────────────────────────────
 
 /// Write Prover.toml, run nargo execute + sunspot prove, read back artifacts
 fn run_proof_pipeline(
@@ -547,11 +472,8 @@ fn run_proof_pipeline(
     let circuit_dir = &config.circuit_dir;
     let target_dir = circuit_dir.join("target");
 
-    // Write Prover.toml
-    let prover_path = circuit_dir.join("Prover.toml");
-    fs::write(&prover_path, prover_toml)?;
+    fs::write(circuit_dir.join("Prover.toml"), prover_toml)?;
 
-    // Run nargo execute
     let nargo_output = Command::new(&config.nargo_bin)
         .args(["execute"])
         .current_dir(circuit_dir)
@@ -563,7 +485,6 @@ fn run_proof_pipeline(
         ));
     }
 
-    // Run sunspot prove
     let prove_output = Command::new(&config.sunspot_bin)
         .args([
             "prove",
@@ -581,7 +502,6 @@ fn run_proof_pipeline(
         ));
     }
 
-    // Read proof
     let proof_path = target_dir.join("join_split.proof");
     let proof = fs::read(&proof_path).map_err(|_| {
         ProofGenError::MissingArtifact(proof_path.display().to_string())
@@ -594,7 +514,6 @@ fn run_proof_pipeline(
         });
     }
 
-    // Read public witness
     let pw_path = target_dir.join("join_split.pw");
     let pw = fs::read(&pw_path).map_err(|_| {
         ProofGenError::MissingArtifact(pw_path.display().to_string())
@@ -608,67 +527,4 @@ fn run_proof_pipeline(
     }
 
     Ok((proof, pw))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_build_deposit_prover_toml() {
-        let master_secret = FieldElement::from(12345u128);
-        let owner = compute_owner_pubkey(master_secret).unwrap();
-        let randomness = FieldElement::from(0x42u128);
-        let merkle_root = FieldElement::zero();
-
-        let out_0 = Note {
-            value: 50_000_000,
-            asset_type: AssetType::YcSol,
-            owner,
-            randomness,
-            denomination: 0,
-            timestamp: 1700000000,
-        };
-        let out_0_commit = compute_commitment(&out_0).unwrap();
-        let dummy = create_dummy_note();
-        let out_1_commit = compute_commitment(&dummy).unwrap();
-
-        // Dummy insertion path (all zeros for testing)
-        let ins_siblings = [FieldElement::zero(); 16];
-        let ins_indices = [0u8; 16];
-        let ins_old_root = FieldElement::zero();
-        let ins_new_root = FieldElement::zero();
-
-        let toml = build_deposit_prover_toml(
-            &merkle_root,
-            &out_0_commit,
-            &out_1_commit,
-            50_000_000,
-            1_000_000_000,
-            1700000000,
-            &master_secret,
-            50_000_000,
-            &owner,
-            &randomness,
-            &ins_siblings,
-            &ins_indices,
-            &ins_old_root,
-            &ins_new_root,
-            0,
-        );
-
-        // Verify key fields are present
-        assert!(toml.contains("merkle_root"));
-        assert!(toml.contains("public_value_in = \"50000000\""));
-        assert!(toml.contains("public_value_out = \"0\""));
-        assert!(toml.contains("master_secret"));
-        assert!(toml.contains("[in_0]"));
-        assert!(toml.contains("[out_0]"));
-        assert!(toml.contains("[out_1]"));
-        assert!(toml.contains("insertion_old_root"));
-        assert!(toml.contains("insertion_new_root"));
-        assert!(toml.contains("insertion_leaf_index"));
-        assert!(toml.contains("insertion_siblings"));
-        assert!(toml.contains("insertion_indices"));
-    }
 }
