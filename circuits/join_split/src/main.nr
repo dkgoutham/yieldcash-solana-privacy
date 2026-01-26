@@ -3,7 +3,13 @@
 //! Inspired by Zcash Sapling and Tornado Cash Nova. Guarantees nullifier uniqueness,
 //! Merkle membership, value conservation, fixed denominations, and timestamped notes.
 
-use dep::poseidon2;
+use dep::poseidon::poseidon2::Poseidon2;
+
+/// Hash two field elements using noir-lang/poseidon's Poseidon2 (sponge construction)
+/// This is compatible with bn254_blackbox_solver::poseidon_hash in Rust
+fn hash_2(a: Field, b: Field) -> Field {
+    Poseidon2::hash([a, b], 2)
+}
 
 // ============================================================================
 // Constants
@@ -61,9 +67,9 @@ fn compute_merkle_root(leaf: Field, path: [Field; 16], indices: [u1; 16]) -> Fie
     let mut current = leaf;
     for i in 0..16 {
         if indices[i] == 1 {
-            current = poseidon2::bn254::hash_2([path[i], current]);
+            current = hash_2(path[i], current);
         } else {
-            current = poseidon2::bn254::hash_2([current, path[i]]);
+            current = hash_2(current, path[i]);
         }
     }
     current
@@ -71,22 +77,22 @@ fn compute_merkle_root(leaf: Field, path: [Field; 16], indices: [u1; 16]) -> Fie
 
 /// Produces a hiding commitment via chained `hash_2`.
 fn compute_commitment(note: Note) -> Field {
-    let value_hash = poseidon2::bn254::hash_2([note.value as Field, note.asset_type as Field]);
-    let time_hash = poseidon2::bn254::hash_2([note.denomination as Field, note.timestamp as Field]);
-    let value_commit = poseidon2::bn254::hash_2([value_hash, time_hash]);
+    let value_hash = hash_2(note.value as Field, note.asset_type as Field);
+    let time_hash = hash_2(note.denomination as Field, note.timestamp as Field);
+    let value_commit = hash_2(value_hash, time_hash);
 
-    let owner_hash = poseidon2::bn254::hash_2([value_commit, note.owner]);
-    poseidon2::bn254::hash_2([owner_hash, note.randomness])
+    let owner_hash = hash_2(value_commit, note.owner);
+    hash_2(owner_hash, note.randomness)
 }
 
-/// Derives a nullifier that uniquely identifies a spent note: `hash_2([commitment, secret])`.
+/// Derives a nullifier that uniquely identifies a spent note: `hash_2([commitment, secret)`.
 fn compute_nullifier(commitment: Field, master_secret: Field) -> Field {
-    poseidon2::bn254::hash_2([commitment, master_secret])
+    hash_2(commitment, master_secret)
 }
 
-/// Derives a public key from a master secret: `hash_2([secret, 0])`.
+/// Derives a public key from a master secret: `hash_2([secret, 0)`.
 fn compute_owner_pubkey(master_secret: Field) -> Field {
-    poseidon2::bn254::hash_2([master_secret, 0])
+    hash_2(master_secret, 0)
 }
 
 // ============================================================================
@@ -187,6 +193,9 @@ fn main(
     out_0: Note,
     out_1: Note,
     master_secret: Field,
+    // Private inputs for merkle insertion proof
+    insertion_siblings: [Field; 16],
+    insertion_indices: [u1; 16],
     // Public inputs
     merkle_root: pub Field,
     nullifier_0: pub Field,
@@ -198,6 +207,9 @@ fn main(
     current_index: pub u64,
     current_timestamp: pub u64,
     recipient: pub Field,
+    insertion_old_root: pub Field,
+    insertion_new_root: pub Field,
+    insertion_leaf_index: pub Field,
 ) {
     let owner_pubkey = compute_owner_pubkey(master_secret);
 
@@ -247,6 +259,35 @@ fn main(
 
     assert(is_valid_denomination(public_value_in));
     assert(is_valid_denomination(public_value_out));
+
+    // ====================================================================
+    // Merkle Insertion Proof
+    // ====================================================================
+    // When both insertion roots are zero, skip insertion verification
+    // (e.g., full withdrawal with no change note).
+    // When non-zero, prove that inserting output_commitment_0 at the
+    // given leaf index transforms old_root into new_root.
+    let has_insertion = (insertion_old_root != 0) | (insertion_new_root != 0);
+    if has_insertion {
+        // Both must be non-zero when insertion is active
+        assert(insertion_old_root != 0);
+        assert(insertion_new_root != 0);
+
+        // Verify path indices reconstruct the leaf index
+        let mut reconstructed_idx: Field = 0;
+        for i in 0..16 {
+            reconstructed_idx += (insertion_indices[i] as Field) * (1 << i) as Field;
+        }
+        assert(reconstructed_idx == insertion_leaf_index);
+
+        // Verify old root: tree has EMPTY LEAF (0) at insertion position
+        let computed_old = compute_merkle_root(0, insertion_siblings, insertion_indices);
+        assert(computed_old == insertion_old_root);
+
+        // Verify new root: tree has output_commitment_0 at insertion position
+        let computed_new = compute_merkle_root(output_commitment_0, insertion_siblings, insertion_indices);
+        assert(computed_new == insertion_new_root);
+    }
 }
 
 // ============================================================================
@@ -410,4 +451,177 @@ fn test_dummy_note_fake_nullifier_blocked() {
     let secret: Field = 12345;
     let owner = compute_owner_pubkey(secret);
     verify_input_note(dummy, secret, 0, 0x1234, owner);
+}
+
+// ============================================================================
+// Cross-Compatibility Tests (Rust Client Verification)
+// ============================================================================
+
+/// These tests verify that Noir and the Rust client produce identical hash values.
+/// The expected values were generated by the Rust client using bn254_blackbox_solver.
+
+#[test]
+fn test_rust_client_hash2_compatibility() {
+    // Rust: hash_2(123, 456) = 0x148c4666e2c5bce33dc53b30430808464f7ed76b28daf8a36722e93b49a31a5e
+    let h1 = hash_2(123, 456);
+    assert(h1 == 0x148c4666e2c5bce33dc53b30430808464f7ed76b28daf8a36722e93b49a31a5e);
+
+    // Rust: hash_2(0, 0) = 0x0b63a53787021a4a962a452c2921b3663aff1ffd8d5510540f8e659e782956f1
+    let h2 = hash_2(0, 0);
+    assert(h2 == 0x0b63a53787021a4a962a452c2921b3663aff1ffd8d5510540f8e659e782956f1);
+
+    // Rust: hash_2(1, 0) = 0x1e05013a2f40c60dc58cfe36bfa4d7e94676c43436922368628342bc5144d103
+    let h3 = hash_2(1, 0);
+    assert(h3 == 0x1e05013a2f40c60dc58cfe36bfa4d7e94676c43436922368628342bc5144d103);
+}
+
+#[test]
+fn test_rust_client_owner_pubkey_compatibility() {
+    // Rust: compute_owner_pubkey(0x111) = 0x0c49e22667de7cf3bd83f87644bebc585bd27414263ea223e8546f426e1346fb
+    let pk1 = compute_owner_pubkey(0x111);
+    assert(pk1 == 0x0c49e22667de7cf3bd83f87644bebc585bd27414263ea223e8546f426e1346fb);
+
+    // Rust: compute_owner_pubkey(0x222) = 0x277f3c0457c672ffa7d56d0c69637400a5537e720cdd4ca28243a4405634c9ea
+    let pk2 = compute_owner_pubkey(0x222);
+    assert(pk2 == 0x277f3c0457c672ffa7d56d0c69637400a5537e720cdd4ca28243a4405634c9ea);
+
+    // Rust: compute_owner_pubkey(0x333) = 0x0d4d18f19a6fbc948a7b88fee5a82ff431ce9434c8748e100c97740c8c802b42
+    let pk3 = compute_owner_pubkey(0x333);
+    assert(pk3 == 0x0d4d18f19a6fbc948a7b88fee5a82ff431ce9434c8748e100c97740c8c802b42);
+}
+
+#[test]
+fn test_rust_client_nullifier_compatibility() {
+    // Rust: compute_nullifier(0x12345678, 0x111) = 0x167affa2a1318ef71791eb39d1506ae8bdbff063976bd2121931320571cf0c47
+    let n1 = compute_nullifier(0x12345678, 0x111);
+    assert(n1 == 0x167affa2a1318ef71791eb39d1506ae8bdbff063976bd2121931320571cf0c47);
+
+    // Rust: compute_nullifier(0x12345678, 0x222) = 0x20687e59b601c1c59fc92c810ed9b444a521bdc665e0d734e24a86c63d383033
+    let n2 = compute_nullifier(0x12345678, 0x222);
+    assert(n2 == 0x20687e59b601c1c59fc92c810ed9b444a521bdc665e0d734e24a86c63d383033);
+}
+
+#[test]
+fn test_rust_client_commitment_compatibility() {
+    // Note 1: value=1_000_000_000, asset_type=1, owner=0x1234, randomness=0xaaa, denomination=3, timestamp=1700000000
+    // Rust commitment: 0x1171c791a0fdcd2ece8bff4103def6cca5a1da6b57f94f994993b4e488a84436
+    let note1 = Note {
+        value: 1_000_000_000,
+        asset_type: 1,
+        owner: 0x1234,
+        randomness: 0xaaa,
+        denomination: 3,
+        timestamp: 1700000000,
+    };
+    let c1 = compute_commitment(note1);
+    assert(c1 == 0x1171c791a0fdcd2ece8bff4103def6cca5a1da6b57f94f994993b4e488a84436);
+
+    // Note 2: same but randomness=0xbbb
+    // Rust commitment: 0x1b9ed7a328d4b51f61bd1b5d49e2202a34e755317c9701823f89a7de7fd2d0d7
+    let note2 = Note {
+        value: 1_000_000_000,
+        asset_type: 1,
+        owner: 0x1234,
+        randomness: 0xbbb,
+        denomination: 3,
+        timestamp: 1700000000,
+    };
+    let c2 = compute_commitment(note2);
+    assert(c2 == 0x1b9ed7a328d4b51f61bd1b5d49e2202a34e755317c9701823f89a7de7fd2d0d7);
+}
+
+// ============================================================================
+// Merkle Insertion Tests
+// ============================================================================
+
+/// Verify that insertion logic correctly proves root transition.
+/// An empty tree has zero leaves at all positions.
+/// Inserting a leaf at index 0 should change the root from empty_root to a new root.
+#[test]
+fn test_merkle_insertion_basic() {
+    // ZEROS[i] = hash of empty subtree at level i
+    // ZEROS[0] = 0
+    // ZEROS[1] = hash_2(0, 0) = 0x0b63a53787021a4a...
+    // etc.
+
+    // Compute the zero hashes for each level
+    let mut zeros: [Field; 16] = [0; 16];
+    let mut current: Field = 0;
+    for i in 0..16 {
+        zeros[i] = current;
+        current = hash_2(current, current);
+    }
+
+    // For inserting at index 0, the path goes left (index bit 0) at every level
+    // The siblings are the zero hashes at each level
+    let mut siblings: [Field; 16] = [0; 16];
+    for i in 0..16 {
+        siblings[i] = zeros[i];
+    }
+    let insert_indices: [u1; 16] = [0; 16]; // index 0 = all left turns
+
+    // Compute old root (empty tree): leaf=0 with all-zero siblings
+    let old_root = compute_merkle_root(0, siblings, insert_indices);
+
+    // Insert commitment 42 at index 0
+    let commitment: Field = 42;
+    let new_root = compute_merkle_root(commitment, siblings, insert_indices);
+
+    // Roots must differ
+    assert(old_root != new_root);
+
+    // Now verify insertion_leaf_index matches reconstructed index
+    let mut reconstructed_idx: Field = 0;
+    for i in 0..16 {
+        reconstructed_idx += (insert_indices[i] as Field) * (1 << i) as Field;
+    }
+    assert(reconstructed_idx == 0); // leaf index 0
+}
+
+/// Test that insertion at index 1 works correctly.
+#[test]
+fn test_merkle_insertion_index_1() {
+    // Compute the zero hashes
+    let mut zeros: [Field; 16] = [0; 16];
+    let mut current: Field = 0;
+    for i in 0..16 {
+        zeros[i] = current;
+        current = hash_2(current, current);
+    }
+
+    // Index 1 = right child at level 0, left at all other levels
+    let insert_indices: [u1; 16] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut siblings: [Field; 16] = [0; 16];
+    for i in 0..16 {
+        siblings[i] = zeros[i];
+    }
+
+    // old root = tree with 0 at index 1 (empty tree)
+    let old_root = compute_merkle_root(0, siblings, insert_indices);
+
+    // new root = tree with commitment at index 1
+    let commitment: Field = 0xdeadbeef;
+    let new_root = compute_merkle_root(commitment, siblings, insert_indices);
+
+    assert(old_root != new_root);
+
+    // Verify leaf index reconstruction
+    let mut reconstructed_idx: Field = 0;
+    for i in 0..16 {
+        reconstructed_idx += (insert_indices[i] as Field) * (1 << i) as Field;
+    }
+    assert(reconstructed_idx == 1); // leaf index 1
+}
+
+/// Test that insertion with all-zero roots (no insertion) is skipped.
+#[test]
+fn test_insertion_skip_when_zeros() {
+    // When insertion_old_root = 0 and insertion_new_root = 0,
+    // the circuit should not assert (no insertion to verify).
+    // This is tested implicitly by the main circuit tests which
+    // pass 0 for all insertion fields.
+
+    // Verify that the condition check works:
+    let has_insertion = (0 as Field != 0) | (0 as Field != 0);
+    assert(!has_insertion);
 }

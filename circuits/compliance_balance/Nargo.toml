@@ -5,4 +5,4 @@ authors = ["YieldCash Team"]
 compiler_version = ">=0.36.0"
 
 [dependencies]
-poseidon2 = { git = "https://github.com/TaceoLabs/noir-poseidon", tag = "v0.4.0", directory = "poseidon2" }
+poseidon = { tag = "v0.2.0", git = "https://github.com/noir-lang/poseidon" }

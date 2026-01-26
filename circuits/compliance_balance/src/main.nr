@@ -4,7 +4,12 @@
 //! The verifier learns only that `total_balance >= threshold` -- not the exact balance,
 //! note count, individual values, or tree positions.
 
-use dep::poseidon2;
+use dep::poseidon::poseidon2::Poseidon2;
+
+/// Hash two field elements using noir-lang/poseidon's Poseidon2 (sponge construction)
+fn hash_2(a: Field, b: Field) -> Field {
+    Poseidon2::hash([a, b], 2)
+}
 
 // ============================================================================
 // Constants
@@ -43,9 +48,9 @@ fn compute_merkle_root(leaf: Field, path: [Field; 16], indices: [u1; 16]) -> Fie
     let mut current = leaf;
     for i in 0..16 {
         if indices[i] == 1 {
-            current = poseidon2::bn254::hash_2([path[i], current]);
+            current = hash_2(path[i], current);
         } else {
-            current = poseidon2::bn254::hash_2([current, path[i]]);
+            current = hash_2(current, path[i]);
         }
     }
     current
@@ -57,17 +62,17 @@ fn compute_merkle_root(leaf: Field, path: [Field; 16], indices: [u1; 16]) -> Fie
 /// commitment   = hash_2(hash_2(value_commit, owner), randomness)
 /// ```
 fn compute_commitment(note: NoteData) -> Field {
-    let value_hash = poseidon2::bn254::hash_2([note.value as Field, note.asset_type as Field]);
-    let time_hash = poseidon2::bn254::hash_2([note.denomination as Field, note.timestamp as Field]);
-    let value_commit = poseidon2::bn254::hash_2([value_hash, time_hash]);
+    let value_hash = hash_2(note.value as Field, note.asset_type as Field);
+    let time_hash = hash_2(note.denomination as Field, note.timestamp as Field);
+    let value_commit = hash_2(value_hash, time_hash);
 
-    let owner_hash = poseidon2::bn254::hash_2([value_commit, note.owner]);
-    poseidon2::bn254::hash_2([owner_hash, note.randomness])
+    let owner_hash = hash_2(value_commit, note.owner);
+    hash_2(owner_hash, note.randomness)
 }
 
-/// Derives a public key from a master secret: `hash_2([secret, 0])`.
+/// Derives a public key from a master secret: `hash_2(secret, 0)`.
 fn compute_owner_pubkey(master_secret: Field) -> Field {
-    poseidon2::bn254::hash_2([master_secret, 0])
+    hash_2(master_secret, 0)
 }
 
 // ============================================================================
