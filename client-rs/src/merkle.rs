@@ -31,6 +31,41 @@ pub struct ClientMerkleTree {
 }
 
 impl ClientMerkleTree {
+    /// Reconstruct a Merkle tree from on-chain state.
+    ///
+    /// Reads `filled_subtrees`, `next_index`, and `current_root` from the
+    /// on-chain `IncrementalMerkleTree` account. This is sufficient for:
+    /// - Computing insertion paths for new leaves
+    /// - Generating merkle proofs for leaves inserted AFTER reconstruction
+    ///
+    /// Pre-existing leaves are represented as zero placeholders in the `leaves`
+    /// vec so that index arithmetic stays correct for `get_proof()`.
+    pub fn from_onchain_state(
+        filled_subtrees_bytes: &[[u8; 32]; TREE_DEPTH],
+        next_index: u32,
+        current_root_bytes: [u8; 32],
+    ) -> Result<Self, CryptoError> {
+        let zeros = Self::compute_zeros()?;
+        let mut filled_subtrees = [FieldElement::zero(); TREE_DEPTH];
+        for i in 0..TREE_DEPTH {
+            filled_subtrees[i] = FieldElement::from_be_bytes_reduce(&filled_subtrees_bytes[i]);
+        }
+        let current_root = FieldElement::from_be_bytes_reduce(&current_root_bytes);
+
+        // Placeholder leaves for pre-existing entries (we don't know their values,
+        // but get_proof will return zeros for them — only call get_proof on
+        // leaves inserted after reconstruction).
+        let leaves = vec![FieldElement::zero(); next_index as usize];
+
+        Ok(ClientMerkleTree {
+            filled_subtrees,
+            zeros,
+            current_root,
+            next_index,
+            leaves,
+        })
+    }
+
     /// Create a new empty Merkle tree.
     pub fn new() -> Result<Self, CryptoError> {
         let zeros = Self::compute_zeros()?;

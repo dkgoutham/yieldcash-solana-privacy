@@ -86,6 +86,32 @@ pub fn random_field() -> FieldElement {
     FieldElement::from_be_bytes_reduce(&bytes)
 }
 
+/// A shielded address that can be shared publicly for receiving transfers.
+///
+/// Contains the owner's circuit-level identity (for note ownership) and
+/// an encryption public key (for encrypting notes to the recipient).
+#[derive(Debug, Clone)]
+pub struct ShieldedAddress {
+    /// owner_pubkey = poseidon2(master_secret, 0) — used in circuit for note ownership
+    pub owner_pubkey: FieldElement,
+    /// X25519 encryption public key — used to encrypt notes for the recipient
+    pub encryption_pk: [u8; 32],
+}
+
+/// Derive a shielded address from a master secret.
+///
+/// The shielded address is the public part that gets shared with senders:
+/// - `owner_pubkey`: hash(master_secret, 0) — circuit-level identity
+/// - `encryption_pk`: X25519 public key derived from SHA256(master_secret || "encryption")
+pub fn derive_shielded_address(master_secret: FieldElement) -> Result<ShieldedAddress, CryptoError> {
+    let owner_pubkey = compute_owner_pubkey(master_secret)?;
+    let enc_kp = crate::encryption::derive_encryption_keypair(&master_secret);
+    Ok(ShieldedAddress {
+        owner_pubkey,
+        encryption_pk: enc_kp.public.to_bytes(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
